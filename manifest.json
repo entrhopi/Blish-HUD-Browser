@@ -1,0 +1,21 @@
+{
+  "name": "Browser",
+  "version": "0.1.0",
+  "namespace": "entrhopi.browser",
+  "package": "Browser.dll",
+  "manifest_version": 1,
+  "description": "Browse the web without leaving Guild Wars 2. Renders a headless Edge/Chrome session (via PuppeteerSharp) directly inside a Blish HUD window.",
+  "dependencies": {
+    "bh.blishhud": ">=1.2.0"
+  },
+  "directories": [
+    "browser"
+  ],
+  "enabled_without_gw2": true,
+  "url": "https://github.com/entrhopi/Blish-HUD-Browser",
+  "contributors": [
+    {
+      "name": "entrhopi"
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Browser</RootNamespace>
+    <AssemblyName>Browser</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <OutputPath>bin\x64\$(Configuration)\</OutputPath>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.1.0</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <Product>Blish HUD Browser Module</Product>
+    <Company>entrhopi</Company>
+    <DebugType>full</DebugType>
+    <DebugSymbols>true</DebugSymbols>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Blish HUD and its dependencies are supplied by Blish HUD.exe at runtime.
+      They are referenced for compilation only and must never be packaged in the .bhm.
+    -->
+    <PackageReference Include="BlishHUD" Version="1.2.0" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
+    <PackageReference Include="MonoGame.Framework.WindowsDX" Version="3.8.0.1641" ExcludeAssets="runtime;build;native;analyzers;contentFiles" PrivateAssets="all" />
+    <PackageReference Include="MonoGame.Extended" Version="3.8.0" ExcludeAssets="runtime;build;native;analyzers;contentFiles" PrivateAssets="all" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.1" ExcludeAssets="runtime;build;native;analyzers;contentFiles" PrivateAssets="all" />
+
+    <!--
+      PuppeteerSharp 18.x is the newest line that talks to Chrome/Edge using Newtonsoft.Json.
+      Newer PuppeteerSharp releases require System.Text.Json 8+, but Blish HUD embeds
+      System.Text.Json 5.0 and resolves that embedded copy first via Costura.Fody.
+    -->
+    <PackageReference Include="PuppeteerSharp" Version="18.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Blish HUD">
+      <HintPath>$(PkgBlishHUD)\lib\net472\Blish HUD.exe</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="manifest.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="ref\**\*" CopyToOutputDirectory="PreserveNewest" Link="ref\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Import Project="build\Browser.targets" />
+
+</Project>

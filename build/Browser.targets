@@ -1,0 +1,55 @@
+<Project>
+
+  <PropertyGroup>
+    <BlishHudModuleFileName Condition="'$(BlishHudModuleFileName)' == ''">$(AssemblyName)</BlishHudModuleFileName>
+    <BlishHudModuleFileExtension Condition="'$(BlishHudModuleFileExtension)' == ''">.bhm</BlishHudModuleFileExtension>
+    <BlishHudModuleFilePath>$(OutputPath)$(BlishHudModuleFileName)$(BlishHudModuleFileExtension)</BlishHudModuleFilePath>
+  </PropertyGroup>
+
+  <Target Name="CheckBlishHudModuleRequiredFiles" BeforeTargets="Build">
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\manifest.json')"
+           Text="manifest.json is required to package a Blish HUD module." />
+    <Warning Condition="!Exists('$(MSBuildProjectDirectory)\ref')"
+             Text="The ref folder does not exist. It is used for module assets such as icons." />
+  </Target>
+
+  <!--
+    Packages the build output, manifest.json and ref/ assets into a .bhm archive.
+    Blish HUD loads the archive as a zip file; assemblies inside the archive are
+    resolved automatically by ModuleManager's AssemblyResolve handler.
+  -->
+  <Target Name="BuildBlishHudModule" AfterTargets="Build" DependsOnTargets="CheckBlishHudModuleRequiredFiles">
+    <PropertyGroup>
+      <BlishHudModuleStageDir>$(IntermediateOutputPath)bhm-stage\</BlishHudModuleStageDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <BlishHudModuleOutputFiles Include="$(OutputPath)**\*"
+                                 Exclude="$(OutputPath)**\*.bhm;$(OutputPath)manifest.json;$(OutputPath)ref\**" />
+      <BlishHudModuleRefFiles Include="$(MSBuildProjectDirectory)\ref\**\*" />
+    </ItemGroup>
+
+    <RemoveDir Directories="$(BlishHudModuleStageDir)" />
+    <Copy SourceFiles="@(BlishHudModuleOutputFiles)"
+          DestinationFiles="@(BlishHudModuleOutputFiles->'$(BlishHudModuleStageDir)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\manifest.json" DestinationFolder="$(BlishHudModuleStageDir)" />
+    <Copy SourceFiles="@(BlishHudModuleRefFiles)"
+          DestinationFiles="@(BlishHudModuleRefFiles->'$(BlishHudModuleStageDir)ref\%(RecursiveDir)%(Filename)%(Extension)')" />
+
+    <Delete Files="$(BlishHudModuleFilePath)" />
+    <ZipDirectory SourceDirectory="$(BlishHudModuleStageDir)"
+                  DestinationFile="$(BlishHudModuleFilePath)"
+                  Overwrite="true" />
+    <RemoveDir Directories="$(BlishHudModuleStageDir)" />
+
+    <Message Importance="high" Text="Blish HUD module packaged: $(BlishHudModuleFilePath)" />
+  </Target>
+
+  <Target Name="CleanBlishHudModule" AfterTargets="Clean">
+    <PropertyGroup>
+      <BlishHudModuleStageDir>$(IntermediateOutputPath)bhm-stage\</BlishHudModuleStageDir>
+    </PropertyGroup>
+    <RemoveDir Directories="$(BlishHudModuleStageDir)" />
+    <Delete Files="$(OutputPath)$(BlishHudModuleFileName)$(BlishHudModuleFileExtension)" />
+  </Target>
+
+</Project>
