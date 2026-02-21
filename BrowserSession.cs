@@ -1,0 +1,1233 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Blish_HUD;
+using Newtonsoft.Json.Linq;
+using PuppeteerSharp;
+
+namespace Browser {
+
+    public enum BrowserSessionStatus {
+        NotStarted,
+        Starting,
+        Running,
+        Stopping,
+        Failed
+    }
+
+    /// <summary>
+    /// Owns the headless browser process, its tabs and the screencast frame pipeline.
+    /// All browser/CDP operations are serialized through a single command worker so
+    /// callers may enqueue work from any thread.
+    /// </summary>
+    public sealed class BrowserSession : IDisposable {
+
+        private static readonly Logger Logger = Logger.GetLogger<BrowserSession>();
+
+        public const int MaxTabs = 12;
+
+        private const int MinViewportDimension = 64;
+        private const int MaxViewportDimension = 4096;
+
+        private readonly BrowserSettings _settings;
+        private readonly string _profileDirectory;
+        private readonly object _lifecycleLock = new object();
+        private readonly object _tabsLock = new object();
+        private readonly List<BrowserTab> _tabs = new List<BrowserTab>();
+
+        private readonly BlockingCollection<WorkItem> _commands = new BlockingCollection<WorkItem>();
+        private readonly Task _commandWorker;
+
+        private readonly ManualResetEventSlim _frameSignal = new ManualResetEventSlim(false);
+        private readonly object _framePoolLock = new object();
+        private readonly Stack<FrameBuffer> _framePool = new Stack<FrameBuffer>();
+
+        private IBrowser _browser;
+        private volatile BrowserTab _activeTab;
+        private volatile BrowserSessionStatus _status = BrowserSessionStatus.NotStarted;
+        private volatile string _errorMessage;
+        private volatile bool _disposed;
+        private volatile bool _keepBrowserOnStop;
+        private Task _pendingStart;
+        private string _lastUrl;
+
+        private int _generation;
+        private int _desiredViewportWidth = 1024;
+        private int _desiredViewportHeight = 600;
+        private int _viewportWidth = 1024;
+        private int _viewportHeight = 600;
+        private int _refreshQueued;
+
+        private byte[] _pendingJpeg;
+        private FrameBuffer _latestFrame;
+        private CancellationTokenSource _decodeCts;
+        private Task _decodeTask;
+
+        public BrowserSession(BrowserSettings settings, string profileDirectory) {
+            this._settings         = settings ?? throw new ArgumentNullException(nameof(settings));
+            this._profileDirectory = profileDirectory ?? throw new ArgumentNullException(nameof(profileDirectory));
+            this._commandWorker    = Task.Factory.StartNew(this.CommandWorkerLoop,
+                                                           CancellationToken.None,
+                                                           TaskCreationOptions.LongRunning,
+                                                           TaskScheduler.Default);
+        }
+
+        public BrowserSessionStatus Status => this._status;
+
+        public string ErrorMessage => this._errorMessage;
+
+        public int Generation => Volatile.Read(ref this._generation);
+
+        public BrowserTab ActiveTab => this._activeTab;
+
+        public int ViewportWidth => Volatile.Read(ref this._viewportWidth);
+
+        public int ViewportHeight => Volatile.Read(ref this._viewportHeight);
+
+        public BrowserTab[] GetTabs() {
+            lock (this._tabsLock) {
+                return this._tabs.ToArray();
+            }
+        }
+
+        public int TabCount {
+            get {
+                lock (this._tabsLock) {
+                    return this._tabs.Count;
+                }
+            }
+        }
+
+        #region Lifecycle
+
+        /// <summary>
+        /// Starts the headless browser if it is not already running. Safe to call repeatedly.
+        /// </summary>
+        public Task StartAsync() {
+            lock (this._lifecycleLock) {
+                if (this._disposed) return Task.CompletedTask;
+
+                if (this._status == BrowserSessionStatus.Running || this._status == BrowserSessionStatus.Starting) {
+                    return this._pendingStart ?? Task.CompletedTask;
+                }
+
+                this._errorMessage = null;
+                this._status = BrowserSessionStatus.Starting;
+                this._pendingStart = this.Enqueue(this.StartCoreAsync);
+                return this._pendingStart;
+            }
+        }
+
+        /// <summary>
+        /// Stops the browser. If the window is being hidden and "Keep browser running" is disabled,
+        /// the current URL is remembered and reopened the next time the browser starts.
+        /// </summary>
+        public Task StopAsync(bool keepForReopen = true) {
+            lock (this._lifecycleLock) {
+                if (this._disposed) return Task.CompletedTask;
+
+                if (this._status == BrowserSessionStatus.NotStarted && this._browser == null) {
+                    return Task.CompletedTask;
+                }
+
+                this._keepBrowserOnStop = keepForReopen;
+                this._status = BrowserSessionStatus.Stopping;
+                return this.Enqueue(this.StopCoreAsync);
+            }
+        }
+
+        private async Task StartCoreAsync() {
+            if (this._disposed) return;
+
+            if (this._status == BrowserSessionStatus.Stopping) {
+                // A stop was requested before this start command reached the worker.
+                this._status = BrowserSessionStatus.NotStarted;
+                return;
+            }
+
+            if (this._browser != null) {
+                this._status = BrowserSessionStatus.Running;
+                return;
+            }
+
+            string executable = BrowserLocator.FindExecutable(this._settings.GetConfiguredExecutablePath());
+            if (executable == null) {
+                this.SetFailed("No Chromium-based browser was found. Install Microsoft Edge or Google Chrome, or set the browser executable path in the module settings.");
+                return;
+            }
+
+            int width  = Volatile.Read(ref this._desiredViewportWidth);
+            int height = Volatile.Read(ref this._desiredViewportHeight);
+
+            try {
+                Directory.CreateDirectory(this._profileDirectory);
+
+                LaunchOptions options = this.CreateLaunchOptions(executable, width, height);
+                Logger.Info("Launching headless browser '{executable}' with profile '{profile}'.", executable, this._profileDirectory);
+
+                IBrowser browser = await Puppeteer.LaunchAsync(options).ConfigureAwait(false);
+
+                if (this._disposed || this._status == BrowserSessionStatus.Stopping) {
+                    // The module was unloaded or the window was hidden while the browser was still launching.
+                    try { await browser.CloseAsync().ConfigureAwait(false); } catch { /* ignore */ }
+                    try { browser.Dispose(); } catch { /* ignore */ }
+                    if (this._status == BrowserSessionStatus.Stopping) {
+                        this._status = BrowserSessionStatus.NotStarted;
+                    }
+                    return;
+                }
+
+                this._browser = browser;
+                browser.Disconnected += this.OnBrowserDisconnected;
+
+                Volatile.Write(ref this._viewportWidth, width);
+                Volatile.Write(ref this._viewportHeight, height);
+                Interlocked.Increment(ref this._generation);
+                this._errorMessage = null;
+                this._status = BrowserSessionStatus.Running;
+
+                this.StartDecodeLoop();
+
+                string targetUrl = !string.IsNullOrWhiteSpace(this._lastUrl) && !string.Equals(this._lastUrl, "about:blank", StringComparison.OrdinalIgnoreCase)
+                    ? this._lastUrl
+                    : this._settings.GetStartPage();
+
+                await this.CreateTabCoreAsync(targetUrl, select: true).ConfigureAwait(false);
+
+                Logger.Info("Browser session is ready ({version}).", await browser.GetVersionAsync().ConfigureAwait(false));
+            } catch (Exception ex) {
+                Logger.Error(ex, "Failed to start the browser session.");
+                await this.CleanupAfterFailedStartAsync().ConfigureAwait(false);
+                this.SetFailed("Could not start the browser: " + GetInnermostMessage(ex));
+            }
+        }
+
+        private async Task StopCoreAsync() {
+            this.CaptureLastUrl();
+
+            await this.StopDecodeLoopAsync().ConfigureAwait(false);
+
+            BrowserTab[] tabs;
+            lock (this._tabsLock) {
+                tabs = this._tabs.ToArray();
+                this._tabs.Clear();
+            }
+
+            BrowserTab active = this._activeTab;
+            this._activeTab = null;
+
+            foreach (BrowserTab tab in tabs) {
+                tab.IsClosed = true;
+                if (tab.Cdp != null) {
+                    tab.Cdp.MessageReceived -= this.OnCdpMessageReceived;
+                }
+            }
+
+            IBrowser browser = this._browser;
+            this._browser = null;
+
+            if (browser != null) {
+                browser.Disconnected -= this.OnBrowserDisconnected;
+                try {
+                    await browser.CloseAsync().ConfigureAwait(false);
+                } catch (Exception ex) {
+                    Logger.Debug(ex, "Closing the browser failed; disposing it instead.");
+                }
+
+                try {
+                    browser.Dispose();
+                } catch (Exception ex) {
+                    Logger.Debug(ex, "Disposing the browser failed.");
+                }
+            }
+
+            Interlocked.Increment(ref this._generation);
+
+            if (this._status == BrowserSessionStatus.Stopping) {
+                this._status = BrowserSessionStatus.NotStarted;
+            }
+        }
+
+        private LaunchOptions CreateLaunchOptions(string executable, int width, int height) {
+            var args = new List<string> {
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-background-timer-throttling",
+                "--disable-backgrounding-occluded-windows",
+                "--disable-renderer-backgrounding",
+                "--disable-session-crashed-bubble",
+                "--hide-crash-restore-bubble",
+                "--disable-features=Translate,TranslateUI",
+                "--mute-audio",
+                "--password-store=basic"
+            };
+
+            if (WineDetector.IsWine) {
+                // Chromium's sandbox and GPU process are unreliable inside Wine/Proton prefixes.
+                args.Add("--no-sandbox");
+                args.Add("--disable-gpu");
+                args.Add("--disable-dev-shm-usage");
+            }
+
+            return new LaunchOptions {
+                Headless         = true,
+                ExecutablePath   = executable,
+                UserDataDir      = this._profileDirectory,
+                DefaultViewport  = CreateViewportOptions(width, height),
+                Args             = args.ToArray(),
+                Timeout          = 30000
+            };
+        }
+
+        private static ViewPortOptions CreateViewportOptions(int width, int height) {
+            return new ViewPortOptions {
+                Width             = ClampDimension(width),
+                Height            = ClampDimension(height),
+                DeviceScaleFactor = 1,
+                IsMobile          = false,
+                HasTouch          = false
+            };
+        }
+
+        private static int ClampDimension(int value) {
+            if (value < MinViewportDimension) return MinViewportDimension;
+            if (value > MaxViewportDimension) return MaxViewportDimension;
+            return value;
+        }
+
+        private void SetFailed(string message) {
+            this._errorMessage = message;
+            this._status = BrowserSessionStatus.Failed;
+            Logger.Warn("Browser unavailable: {message}", message);
+        }
+
+        private async Task CleanupAfterFailedStartAsync() {
+            await this.StopDecodeLoopAsync().ConfigureAwait(false);
+
+            lock (this._tabsLock) {
+                foreach (BrowserTab tab in this._tabs) {
+                    tab.IsClosed = true;
+                    if (tab.Cdp != null) {
+                        tab.Cdp.MessageReceived -= this.OnCdpMessageReceived;
+                    }
+                }
+
+                this._tabs.Clear();
+            }
+
+            this._activeTab = null;
+
+            IBrowser browser = this._browser;
+            this._browser = null;
+            if (browser != null) {
+                browser.Disconnected -= this.OnBrowserDisconnected;
+                try { await browser.CloseAsync().ConfigureAwait(false); } catch { /* ignore */ }
+                try { browser.Dispose(); } catch { /* ignore */ }
+            }
+
+            Interlocked.Increment(ref this._generation);
+        }
+
+        private void OnBrowserDisconnected(object sender, EventArgs e) {
+            if (!ReferenceEquals(sender, this._browser)) return;
+
+            if (this._status == BrowserSessionStatus.Running || this._status == BrowserSessionStatus.Starting) {
+                Logger.Warn("The headless browser process disconnected unexpectedly.");
+                this.SetFailed("The browser process closed unexpectedly. Click Reload to start it again.");
+                this.Enqueue(this.CleanupAfterDisconnectAsync);
+            }
+        }
+
+        private async Task CleanupAfterDisconnectAsync() {
+            await this.StopDecodeLoopAsync().ConfigureAwait(false);
+
+            lock (this._tabsLock) {
+                foreach (BrowserTab tab in this._tabs) {
+                    tab.IsClosed = true;
+                    if (tab.Cdp != null) {
+                        tab.Cdp.MessageReceived -= this.OnCdpMessageReceived;
+                    }
+                }
+
+                this._tabs.Clear();
+            }
+
+            this._activeTab = null;
+
+            IBrowser browser = this._browser;
+            this._browser = null;
+            if (browser != null) {
+                browser.Disconnected -= this.OnBrowserDisconnected;
+                try { browser.Dispose(); } catch { /* ignore */ }
+            }
+
+            Interlocked.Increment(ref this._generation);
+        }
+
+        private void CaptureLastUrl() {
+            BrowserTab active = this._activeTab;
+            string url = active?.Url;
+            if (!string.IsNullOrWhiteSpace(url) && !string.Equals(url, "about:blank", StringComparison.OrdinalIgnoreCase)) {
+                this._lastUrl = url;
+            }
+        }
+
+        private static string GetInnermostMessage(Exception ex) {
+            Exception current = ex;
+            while (current.InnerException != null) current = current.InnerException;
+            return current.Message;
+        }
+
+        #endregion
+
+        #region Command Queue
+
+        private sealed class WorkItem {
+
+            public readonly Func<Task> Action;
+            public readonly TaskCompletionSource<bool> Completion;
+
+            public WorkItem(Func<Task> action, TaskCompletionSource<bool> completion) {
+                this.Action     = action;
+                this.Completion = completion;
+            }
+
+        }
+
+        private Task Enqueue(Func<Task> action) {
+            if (this._commands.IsAddingCompleted) return Task.CompletedTask;
+
+            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try {
+                this._commands.Add(new WorkItem(action, completion));
+            } catch (InvalidOperationException) {
+                return Task.CompletedTask;
+            }
+
+            return completion.Task;
+        }
+
+        private void CommandWorkerLoop() {
+            foreach (WorkItem item in this._commands.GetConsumingEnumerable()) {
+                try {
+                    item.Action().GetAwaiter().GetResult();
+                } catch (Exception ex) {
+                    Logger.Warn(ex, "A browser command failed.");
+                } finally {
+                    item.Completion.TrySetResult(true);
+                }
+            }
+        }
+
+        #endregion
+
+        #region Tabs
+
+        private async Task<BrowserTab> CreateTabCoreAsync(string url, bool select) {
+            if (this._browser == null) return null;
+
+            IPage page = await this._browser.NewPageAsync().ConfigureAwait(false);
+            await page.SetViewportAsync(CreateViewportOptions(this.ViewportWidth, this.ViewportHeight)).ConfigureAwait(false);
+
+            var tab = new BrowserTab(page, page.Client);
+
+            page.Popup         += this.OnPagePopup;
+            page.Close         += (sender, args) => this.OnPageClosed(tab);
+            page.Load          += (sender, args) => this.OnPageLoad(tab);
+            page.FrameNavigated += (sender, args) => this.OnPageFrameNavigated(tab, args);
+            page.Dialog        += this.OnPageDialog;
+
+            lock (this._tabsLock) {
+                this._tabs.Add(tab);
+            }
+
+            if (select) {
+                await this.SelectTabCoreAsync(tab).ConfigureAwait(false);
+            }
+
+            if (!string.IsNullOrWhiteSpace(url)) {
+                await this.NavigateTabCoreAsync(tab, url).ConfigureAwait(false);
+            } else {
+                await this.RefreshTabStateAsync(tab).ConfigureAwait(false);
+            }
+
+            return tab;
+        }
+
+        private async Task SelectTabCoreAsync(BrowserTab tab) {
+            if (tab == null || tab.IsClosed) return;
+
+            BrowserTab previous = this._activeTab;
+            if (ReferenceEquals(previous, tab)) {
+                await this.RefreshTabStateAsync(tab).ConfigureAwait(false);
+                return;
+            }
+
+            if (previous != null && !previous.IsClosed) {
+                previous.Cdp.MessageReceived -= this.OnCdpMessageReceived;
+                try {
+                    await previous.Cdp.SendAsync("Page.stopScreencast").ConfigureAwait(false);
+                } catch (Exception ex) {
+                    Logger.Debug(ex, "Stopping screencast on previous tab failed.");
+                }
+            }
+
+            this._activeTab = tab;
+            this.ClearPendingFrames();
+
+            try {
+                await tab.Page.BringToFrontAsync().ConfigureAwait(false);
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Bringing tab to front failed.");
+            }
+
+            try {
+                await tab.Page.SetViewportAsync(CreateViewportOptions(this.ViewportWidth, this.ViewportHeight)).ConfigureAwait(false);
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Setting viewport on selected tab failed.");
+            }
+
+            tab.Cdp.MessageReceived += this.OnCdpMessageReceived;
+            await this.RestartScreencastAsync(tab).ConfigureAwait(false);
+            await this.RefreshTabStateAsync(tab).ConfigureAwait(false);
+            tab.Touch();
+        }
+
+        private async Task CloseTabCoreAsync(BrowserTab tab) {
+            if (tab == null || tab.IsClosed) return;
+
+            bool wasActive = ReferenceEquals(this._activeTab, tab);
+            int index;
+
+            lock (this._tabsLock) {
+                index = this._tabs.IndexOf(tab);
+            }
+
+            tab.IsClosed = true;
+
+            if (wasActive) {
+                tab.Cdp.MessageReceived -= this.OnCdpMessageReceived;
+                this._activeTab = null;
+                this.ClearPendingFrames();
+
+                try {
+                    await tab.Cdp.SendAsync("Page.stopScreencast").ConfigureAwait(false);
+                } catch { /* page may already be gone */ }
+            }
+
+            lock (this._tabsLock) {
+                this._tabs.Remove(tab);
+            }
+
+            try {
+                if (!tab.Page.IsClosed) {
+                    await tab.Page.CloseAsync().ConfigureAwait(false);
+                }
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Closing tab page failed.");
+            }
+
+            if (this._browser == null) return;
+
+            BrowserTab next = null;
+            lock (this._tabsLock) {
+                if (this._tabs.Count == 0) {
+                    // Keep the browser usable: closing the last tab opens a fresh start page.
+                    next = null;
+                } else if (wasActive) {
+                    next = this._tabs[Math.Min(Math.Max(index, 0), this._tabs.Count - 1)];
+                }
+            }
+
+            if (wasActive) {
+                if (next != null) {
+                    await this.SelectTabCoreAsync(next).ConfigureAwait(false);
+                } else {
+                    await this.CreateTabCoreAsync(this._settings.GetStartPage(), select: true).ConfigureAwait(false);
+                }
+            }
+        }
+
+        private void OnPageClosed(BrowserTab tab) {
+            if (tab == null || tab.IsClosed) return;
+            this.Enqueue(() => this.HandleExternalPageClosedAsync(tab));
+        }
+
+        private async Task HandleExternalPageClosedAsync(BrowserTab tab) {
+            if (tab == null || tab.IsClosed) return;
+
+            bool wasActive = ReferenceEquals(this._activeTab, tab);
+            int index;
+
+            lock (this._tabsLock) {
+                index = this._tabs.IndexOf(tab);
+            }
+
+            tab.IsClosed = true;
+
+            if (wasActive) {
+                tab.Cdp.MessageReceived -= this.OnCdpMessageReceived;
+                this._activeTab = null;
+                this.ClearPendingFrames();
+            }
+
+            lock (this._tabsLock) {
+                this._tabs.Remove(tab);
+            }
+
+            if (this._browser == null) return;
+
+            BrowserTab next = null;
+            lock (this._tabsLock) {
+                if (this._tabs.Count > 0 && wasActive) {
+                    next = this._tabs[Math.Min(Math.Max(index, 0), this._tabs.Count - 1)];
+                }
+            }
+
+            if (wasActive) {
+                if (next != null) {
+                    await this.SelectTabCoreAsync(next).ConfigureAwait(false);
+                } else {
+                    await this.CreateTabCoreAsync(this._settings.GetStartPage(), select: true).ConfigureAwait(false);
+                }
+            }
+        }
+
+        private void OnPagePopup(object sender, PopupEventArgs e) {
+            IPage popup = e.PopupPage;
+            if (popup == null) return;
+
+            this.Enqueue(() => this.AdoptPopupAsync(popup));
+        }
+
+        private async Task AdoptPopupAsync(IPage popup) {
+            if (this._browser == null || popup == null || popup.IsClosed) return;
+
+            if (this.TabCount >= MaxTabs) {
+                Logger.Warn("Maximum tab count reached; closing popup.");
+                try { await popup.CloseAsync().ConfigureAwait(false); } catch { /* ignore */ }
+                return;
+            }
+
+            await this.CreateTabCoreAsync(null, select: true, existingPage: popup).ConfigureAwait(false);
+        }
+
+        private async Task<BrowserTab> CreateTabCoreAsync(string url, bool select, IPage existingPage) {
+            if (this._browser == null || existingPage == null || existingPage.IsClosed) return null;
+
+            IPage page = existingPage;
+            try {
+                await page.SetViewportAsync(CreateViewportOptions(this.ViewportWidth, this.ViewportHeight)).ConfigureAwait(false);
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Setting viewport on popup failed.");
+            }
+
+            var tab = new BrowserTab(page, page.Client);
+
+            page.Popup          += this.OnPagePopup;
+            page.Close          += (sender, args) => this.OnPageClosed(tab);
+            page.Load           += (sender, args) => this.OnPageLoad(tab);
+            page.FrameNavigated += (sender, args) => this.OnPageFrameNavigated(tab, args);
+            page.Dialog         += this.OnPageDialog;
+
+            lock (this._tabsLock) {
+                this._tabs.Add(tab);
+            }
+
+            if (select) {
+                await this.SelectTabCoreAsync(tab).ConfigureAwait(false);
+            }
+
+            await this.RefreshTabStateAsync(tab).ConfigureAwait(false);
+            return tab;
+        }
+
+        private void OnPageLoad(BrowserTab tab) {
+            if (tab == null || tab.IsClosed) return;
+
+            tab.IsLoading = false;
+            tab.Touch();
+            this.RequestStateRefresh();
+        }
+
+        private void OnPageFrameNavigated(BrowserTab tab, FrameNavigatedEventArgs args) {
+            if (tab == null || tab.IsClosed) return;
+
+            try {
+                string url = args?.Frame?.Url;
+                if (!string.IsNullOrWhiteSpace(url) && url != tab.Url) {
+                    tab.Url = url;
+                    tab.Touch();
+                }
+            } catch {
+                // Ignore transient frame state.
+            }
+
+            this.RequestStateRefresh();
+        }
+
+        private void OnPageDialog(object sender, DialogEventArgs e) {
+            Dialog dialog = e.Dialog;
+            if (dialog == null) return;
+
+            // Run off the CDP message loop so the synchronous Accept/Dismiss call can receive its response.
+            Task.Run(() => {
+                try {
+                    switch (dialog.DialogType) {
+                        case DialogType.Alert:
+                        case DialogType.BeforeUnload:
+                            dialog.Accept();
+                            break;
+                        default:
+                            dialog.Dismiss();
+                            break;
+                    }
+                } catch (Exception ex) {
+                    Logger.Debug(ex, "Failed to handle JavaScript dialog.");
+                }
+            });
+        }
+
+        #endregion
+
+        #region Navigation & State
+
+        public string NormalizeAddress(string input) {
+            return AddressParser.Normalize(input, this._settings.GetSearchUrlTemplate());
+        }
+
+        public Task NavigateAsync(string input) {
+            string url = this.NormalizeAddress(input);
+            if (url == null) return Task.CompletedTask;
+
+            this._lastUrl = url;
+
+            return this.Enqueue(async () => {
+                if (this._browser == null) return;
+
+                BrowserTab tab = this._activeTab;
+                if (tab == null || tab.IsClosed) {
+                    await this.CreateTabCoreAsync(url, select: true).ConfigureAwait(false);
+                } else {
+                    await this.NavigateTabCoreAsync(tab, url).ConfigureAwait(false);
+                }
+            });
+        }
+
+        private async Task NavigateTabCoreAsync(BrowserTab tab, string url) {
+            if (tab == null || tab.IsClosed) return;
+
+            tab.IsLoading = true;
+            tab.Url = url;
+            tab.Touch();
+
+            try {
+                JObject result = await tab.Cdp.SendAsync<JObject>("Page.navigate", new { url }).ConfigureAwait(false);
+                string errorText = result?.Value<string>("errorText");
+                if (!string.IsNullOrEmpty(errorText)) {
+                    tab.IsLoading = false;
+                    tab.Touch();
+                    Logger.Debug("Navigation to {url} reported: {error}", url, errorText);
+                }
+            } catch (Exception ex) {
+                tab.IsLoading = false;
+                tab.Touch();
+                Logger.Warn(ex, "Navigation to {url} failed.", url);
+            }
+        }
+
+        public Task GoBackAsync() {
+            return this.Enqueue(async () => {
+                BrowserTab tab = this._activeTab;
+                if (tab == null || tab.IsClosed) return;
+
+                try {
+                    JObject history = await tab.Cdp.SendAsync<JObject>("Page.getNavigationHistory").ConfigureAwait(false);
+                    int index = history.Value<int?>("currentIndex") ?? 0;
+                    JArray entries = history["entries"] as JArray;
+                    if (entries == null || index <= 0 || index - 1 >= entries.Count) return;
+
+                    long entryId = entries[index - 1].Value<long>("id");
+                    tab.IsLoading = true;
+                    tab.Touch();
+                    await tab.Cdp.SendAsync("Page.navigateToHistoryEntry", new { entryId }).ConfigureAwait(false);
+                } catch (Exception ex) {
+                    Logger.Debug(ex, "Going back failed.");
+                }
+            });
+        }
+
+        public Task GoForwardAsync() {
+            return this.Enqueue(async () => {
+                BrowserTab tab = this._activeTab;
+                if (tab == null || tab.IsClosed) return;
+
+                try {
+                    JObject history = await tab.Cdp.SendAsync<JObject>("Page.getNavigationHistory").ConfigureAwait(false);
+                    int index = history.Value<int?>("currentIndex") ?? 0;
+                    JArray entries = history["entries"] as JArray;
+                    if (entries == null || index + 1 >= entries.Count) return;
+
+                    long entryId = entries[index + 1].Value<long>("id");
+                    tab.IsLoading = true;
+                    tab.Touch();
+                    await tab.Cdp.SendAsync("Page.navigateToHistoryEntry", new { entryId }).ConfigureAwait(false);
+                } catch (Exception ex) {
+                    Logger.Debug(ex, "Going forward failed.");
+                }
+            });
+        }
+
+        /// <summary>
+        /// Reloads the active tab, or stops the current load if one is in progress.
+        /// </summary>
+        public Task ReloadOrStopAsync() {
+            return this.Enqueue(async () => {
+                BrowserTab tab = this._activeTab;
+                if (tab == null || tab.IsClosed) return;
+
+                try {
+                    if (tab.IsLoading) {
+                        await tab.Cdp.SendAsync("Page.stopLoading").ConfigureAwait(false);
+                        tab.IsLoading = false;
+                        tab.Touch();
+                    } else {
+                        tab.IsLoading = true;
+                        tab.Touch();
+                        await tab.Cdp.SendAsync("Page.reload", new { ignoreCache = false }).ConfigureAwait(false);
+                    }
+                } catch (Exception ex) {
+                    Logger.Debug(ex, "Reload/stop failed.");
+                }
+            });
+        }
+
+        public Task NewTabAsync() {
+            if (this._status != BrowserSessionStatus.Running) {
+                return this.StartAsync();
+            }
+
+            return this.Enqueue(async () => {
+                if (this._browser == null) return;
+
+                if (this.TabCount >= MaxTabs) {
+                    Logger.Info("Maximum tab count ({count}) reached.", MaxTabs);
+                    return;
+                }
+
+                await this.CreateTabCoreAsync(this._settings.GetStartPage(), select: true).ConfigureAwait(false);
+            });
+        }
+
+        public Task SelectTabAsync(BrowserTab tab) {
+            return this.Enqueue(() => this.SelectTabCoreAsync(tab));
+        }
+
+        public Task SelectRelativeTabAsync(int delta) {
+            return this.Enqueue(async () => {
+                BrowserTab[] tabs = this.GetTabs();
+                if (tabs.Length <= 1) return;
+
+                int current = Array.IndexOf(tabs, this._activeTab);
+                int next = ((current + delta) % tabs.Length + tabs.Length) % tabs.Length;
+                await this.SelectTabCoreAsync(tabs[next]).ConfigureAwait(false);
+            });
+        }
+
+        public Task CloseTabAsync(BrowserTab tab) {
+            return this.Enqueue(() => this.CloseTabCoreAsync(tab));
+        }
+
+        /// <summary>
+        /// Queues a throttled refresh of the active tab's URL/title/history state.
+        /// Call from the UI update loop; duplicate requests are coalesced.
+        /// </summary>
+        public void RequestStateRefresh() {
+            if (this._status != BrowserSessionStatus.Running) return;
+            if (Interlocked.Exchange(ref this._refreshQueued, 1) == 1) return;
+
+            this.Enqueue(async () => {
+                try {
+                    if (this._status == BrowserSessionStatus.Running) {
+                        await this.RefreshTabStateAsync(this._activeTab).ConfigureAwait(false);
+                    }
+                } finally {
+                    Interlocked.Exchange(ref this._refreshQueued, 0);
+                }
+            });
+        }
+
+        private async Task RefreshTabStateAsync(BrowserTab tab) {
+            if (tab == null || tab.IsClosed || this._browser == null) return;
+
+            try {
+                JObject history = await tab.Cdp.SendAsync<JObject>("Page.getNavigationHistory").ConfigureAwait(false);
+                int index = history.Value<int?>("currentIndex") ?? 0;
+                JArray entries = history["entries"] as JArray;
+
+                string url = tab.Url;
+                string title = null;
+                bool canGoBack = false;
+                bool canGoForward = false;
+
+                if (entries != null && entries.Count > 0) {
+                    int clampedIndex = Math.Max(0, Math.Min(index, entries.Count - 1));
+                    JToken entry = entries[clampedIndex];
+                    url = entry.Value<string>("url") ?? url;
+                    title = entry.Value<string>("title");
+                    canGoBack = clampedIndex > 0;
+                    canGoForward = clampedIndex < entries.Count - 1;
+                }
+
+                try {
+                    string documentTitle = await tab.Page.EvaluateExpressionAsync<string>("document.title").ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(documentTitle)) {
+                        title = documentTitle;
+                    }
+                } catch {
+                    // Evaluation can fail during navigation; history title is still usable.
+                }
+
+                bool changed = false;
+
+                if (!string.IsNullOrEmpty(url) && url != tab.Url) {
+                    tab.Url = url;
+                    changed = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(title) && title != tab.Title) {
+                    tab.Title = title;
+                    changed = true;
+                }
+
+                if (canGoBack != tab.CanGoBack) {
+                    tab.CanGoBack = canGoBack;
+                    changed = true;
+                }
+
+                if (canGoForward != tab.CanGoForward) {
+                    tab.CanGoForward = canGoForward;
+                    changed = true;
+                }
+
+                if (changed) tab.Touch();
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Refreshing tab state failed.");
+            }
+        }
+
+        #endregion
+
+        #region Viewport
+
+        public void SetDesiredViewport(int width, int height) {
+            Volatile.Write(ref this._desiredViewportWidth, ClampDimension(width));
+            Volatile.Write(ref this._desiredViewportHeight, ClampDimension(height));
+        }
+
+        public Task ApplyViewportAsync() {
+            return this.Enqueue(this.ApplyViewportCoreAsync);
+        }
+
+        private async Task ApplyViewportCoreAsync() {
+            if (this._browser == null || this._status != BrowserSessionStatus.Running) return;
+
+            BrowserTab tab = this._activeTab;
+            if (tab == null || tab.IsClosed) return;
+
+            int width  = Volatile.Read(ref this._desiredViewportWidth);
+            int height = Volatile.Read(ref this._desiredViewportHeight);
+
+            if (width == this.ViewportWidth && height == this.ViewportHeight) return;
+
+            try {
+                await tab.Page.SetViewportAsync(CreateViewportOptions(width, height)).ConfigureAwait(false);
+                Volatile.Write(ref this._viewportWidth, width);
+                Volatile.Write(ref this._viewportHeight, height);
+                this.ClearPendingFrames();
+                await this.RestartScreencastAsync(tab).ConfigureAwait(false);
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Resizing the active tab failed.");
+            }
+        }
+
+        #endregion
+
+        #region Input Commands
+
+        /// <summary>
+        /// Enqueues an input command targeting the currently active tab. The closure should
+        /// check the tab and page state itself; input commands are fire-and-forget.
+        /// </summary>
+        public void EnqueueInput(Func<BrowserTab, Task> command) {
+            if (command == null || this._disposed) return;
+
+            BrowserTab tab = this._activeTab;
+            if (tab == null) return;
+
+            this.Enqueue(async () => {
+                if (tab.IsClosed || this._browser == null) return;
+                await command(tab).ConfigureAwait(false);
+            });
+        }
+
+        public Task SendCdpInputAsync(BrowserTab tab, string method, object parameters) {
+            if (tab == null || tab.IsClosed) return Task.CompletedTask;
+            return tab.Cdp.SendAsync(method, parameters);
+        }
+
+        #endregion
+
+        #region Screencast & Frames
+
+        private async Task RestartScreencastAsync(BrowserTab tab) {
+            if (tab == null || tab.IsClosed) return;
+
+            try {
+                await tab.Cdp.SendAsync("Page.stopScreencast").ConfigureAwait(false);
+            } catch {
+                // No screencast running yet.
+            }
+
+            try {
+                await tab.Cdp.SendAsync("Page.startScreencast", new {
+                    format        = "jpeg",
+                    quality       = this._settings.GetFrameQuality(),
+                    maxWidth      = Math.Max(1, this.ViewportWidth),
+                    maxHeight     = Math.Max(1, this.ViewportHeight),
+                    everyNthFrame = 1
+                }).ConfigureAwait(false);
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Starting screencast failed.");
+            }
+        }
+
+        private void OnCdpMessageReceived(object sender, MessageEventArgs e) {
+            if (e == null || e.MessageID != "Page.screencastFrame") return;
+
+            BrowserTab active = this._activeTab;
+            if (active == null || active.IsClosed || !ReferenceEquals(sender, active.Cdp)) return;
+
+            try {
+                JObject payload = e.MessageData as JObject;
+                if (payload == null) return;
+
+                int sessionId = payload.Value<int?>("sessionId") ?? 0;
+                string data = payload.Value<string>("data");
+
+                this.AcknowledgeFrame(active, sessionId);
+
+                if (string.IsNullOrEmpty(data)) return;
+
+                byte[] bytes = Convert.FromBase64String(data);
+                Interlocked.Exchange(ref this._pendingJpeg, bytes);
+                this._frameSignal.Set();
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Failed to process a screencast frame.");
+            }
+        }
+
+        private void AcknowledgeFrame(BrowserTab tab, int sessionId) {
+            try {
+                Task ack = tab.Cdp.SendAsync("Page.screencastFrameAck", new { sessionId });
+                _ = ack.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+            } catch {
+                // Session closed while acknowledging.
+            }
+        }
+
+        private void StartDecodeLoop() {
+            this.StopDecodeLoopSynchronously();
+
+            this.ClearPendingFrames();
+            this._frameSignal.Reset();
+
+            this._decodeCts = new CancellationTokenSource();
+            CancellationToken token = this._decodeCts.Token;
+            this._decodeTask = Task.Factory.StartNew(() => this.DecodeLoop(token),
+                                                     token,
+                                                     TaskCreationOptions.LongRunning,
+                                                     TaskScheduler.Default);
+        }
+
+        private async Task StopDecodeLoopAsync() {
+            CancellationTokenSource cts = this._decodeCts;
+            Task decodeTask = this._decodeTask;
+            this._decodeCts = null;
+            this._decodeTask = null;
+
+            if (cts != null) {
+                try { cts.Cancel(); } catch { /* ignore */ }
+                this._frameSignal.Set();
+            }
+
+            if (decodeTask != null) {
+                try { await decodeTask.ConfigureAwait(false); } catch { /* ignore */ }
+            }
+
+            cts?.Dispose();
+            this.ClearPendingFrames();
+        }
+
+        private void StopDecodeLoopSynchronously() {
+            CancellationTokenSource cts = this._decodeCts;
+            Task decodeTask = this._decodeTask;
+            this._decodeCts = null;
+            this._decodeTask = null;
+
+            if (cts != null) {
+                try { cts.Cancel(); } catch { /* ignore */ }
+                this._frameSignal.Set();
+            }
+
+            if (decodeTask != null) {
+                try { decodeTask.Wait(2000); } catch { /* ignore */ }
+            }
+
+            cts?.Dispose();
+            this.ClearPendingFrames();
+        }
+
+        private void DecodeLoop(CancellationToken token) {
+            int lastDecodedTick = 0;
+
+            while (!token.IsCancellationRequested) {
+                try {
+                    this._frameSignal.Wait(token);
+                } catch (OperationCanceledException) {
+                    break;
+                }
+
+                while (!token.IsCancellationRequested) {
+                    byte[] jpeg = Interlocked.Exchange(ref this._pendingJpeg, null);
+                    if (jpeg == null) break;
+
+                    int minIntervalMs = 1000 / Math.Max(1, this._settings.GetMaxFrameRate());
+                    int now = Environment.TickCount;
+                    int elapsed = unchecked(now - lastDecodedTick);
+
+                    if (lastDecodedTick != 0 && elapsed >= 0 && elapsed < minIntervalMs) {
+                        int delay = minIntervalMs - elapsed;
+                        if (token.WaitHandle.WaitOne(delay)) break;
+
+                        byte[] newer = Interlocked.Exchange(ref this._pendingJpeg, null);
+                        if (newer != null) jpeg = newer;
+                    }
+
+                    FrameBuffer buffer = this.RentFrameBuffer();
+                    if (!FrameDecoder.TryDecode(jpeg, buffer)) {
+                        this.ReturnFrameBuffer(buffer);
+                        continue;
+                    }
+
+                    lastDecodedTick = Environment.TickCount;
+
+                    FrameBuffer previous = Interlocked.Exchange(ref this._latestFrame, buffer);
+                    if (previous != null) {
+                        this.ReturnFrameBuffer(previous);
+                    }
+                }
+
+                this._frameSignal.Reset();
+
+                if (Volatile.Read(ref this._pendingJpeg) != null) {
+                    this._frameSignal.Set();
+                }
+            }
+        }
+
+        private FrameBuffer RentFrameBuffer() {
+            lock (this._framePoolLock) {
+                if (this._framePool.Count > 0) return this._framePool.Pop();
+            }
+
+            return new FrameBuffer();
+        }
+
+        private void ReturnFrameBuffer(FrameBuffer buffer) {
+            if (buffer == null) return;
+
+            lock (this._framePoolLock) {
+                if (this._framePool.Count < 4) {
+                    this._framePool.Push(buffer);
+                }
+            }
+        }
+
+        private void ClearPendingFrames() {
+            Interlocked.Exchange(ref this._pendingJpeg, null);
+
+            FrameBuffer latest = Interlocked.Exchange(ref this._latestFrame, null);
+            if (latest != null) {
+                this.ReturnFrameBuffer(latest);
+            }
+        }
+
+        /// <summary>
+        /// Takes the newest decoded frame, if one is available. The caller must pass it
+        /// back via <see cref="ReturnFrame"/> once uploaded to a texture.
+        /// </summary>
+        internal bool TryTakeLatestFrame(out FrameBuffer frame) {
+            frame = Interlocked.Exchange(ref this._latestFrame, null);
+            return frame != null;
+        }
+
+        internal void ReturnFrame(FrameBuffer frame) {
+            this.ReturnFrameBuffer(frame);
+        }
+
+        #endregion
+
+        #region IDisposable
+
+        public void Dispose() {
+            if (this._disposed) return;
+
+            Task stopTask = null;
+            lock (this._lifecycleLock) {
+                this._disposed = true;
+
+                if (!(this._status == BrowserSessionStatus.NotStarted && this._browser == null)) {
+                    this._status = BrowserSessionStatus.Stopping;
+                    stopTask = this.Enqueue(this.StopCoreAsync);
+                }
+            }
+
+            try {
+                stopTask?.Wait(4000);
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Timed out waiting for the browser to stop.");
+            }
+
+            try {
+                this._commands.CompleteAdding();
+            } catch { /* ignore */ }
+
+            try {
+                this._commandWorker.Wait(3000);
+            } catch { /* ignore */ }
+
+            this.StopDecodeLoopSynchronously();
+
+            IBrowser browser = this._browser;
+            this._browser = null;
+            if (browser != null) {
+                browser.Disconnected -= this.OnBrowserDisconnected;
+                try { browser.CloseAsync().Wait(1500); } catch { /* ignore */ }
+                try { browser.Dispose(); } catch { /* ignore */ }
+            }
+
+            this.ClearPendingFrames();
+            this._frameSignal.Dispose();
+            this._commands.Dispose();
+        }
+
+        #endregion
+
+    }
+
+}
