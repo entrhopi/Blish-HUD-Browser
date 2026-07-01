@@ -1,0 +1,183 @@
+using System;
+using System.ComponentModel.Composition;
+using System.IO;
+using System.Threading.Tasks;
+using Blish_HUD;
+using Blish_HUD.Controls;
+using Blish_HUD.Input;
+using Blish_HUD.Modules;
+using Blish_HUD.Modules.Managers;
+using Blish_HUD.Settings;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+
+namespace Browser {
+
+    [Export(typeof(Blish_HUD.Modules.Module))]
+    public class Module : Blish_HUD.Modules.Module {
+
+        private static readonly Logger Logger = Logger.GetLogger<Module>();
+
+        public static Module Instance { get; private set; }
+
+        #region Service Managers
+
+        internal SettingsManager    SettingsManager    => this.ModuleParameters.SettingsManager;
+        internal ContentsManager    ContentsManager    => this.ModuleParameters.ContentsManager;
+        internal DirectoriesManager DirectoriesManager => this.ModuleParameters.DirectoriesManager;
+        internal Gw2ApiManager      Gw2ApiManager      => this.ModuleParameters.Gw2ApiManager;
+
+        #endregion
+
+        private BrowserSettings _settings;
+        private BrowserSession _session;
+        private BrowserWindow _window;
+        private CornerIcon _cornerIcon;
+        private Texture2D _iconTexture;
+        private Texture2D _iconHoverTexture;
+        private KeyBinding _boundToggleKeybind;
+        private bool _uiCreated;
+
+        [ImportingConstructor]
+        public Module([Import("ModuleParameters")] ModuleParameters moduleParameters) : base(moduleParameters) {
+            Instance = this;
+        }
+
+        protected override void DefineSettings(SettingCollection settings) {
+            this._settings = BrowserSettings.Define(settings);
+            this._settings.ToggleWindowKeybind.SettingChanged += this.OnToggleKeybindSettingChanged;
+            this.BindToggleKeybind(this._settings.ToggleWindowKeybind.Value);
+        }
+
+        protected override void Initialize() {
+            // UI and browser resources are created on the game thread in OnModuleLoaded.
+        }
+
+        protected override Task LoadAsync() {
+            return Task.CompletedTask;
+        }
+
+        protected override void OnModuleLoaded(EventArgs e) {
+            try {
+                this.CreateUi();
+            } catch (Exception ex) {
+                Logger.Error(ex, "Failed to initialize the Browser module UI.");
+            }
+
+            // Base handler must be called.
+            base.OnModuleLoaded(e);
+
+            // Optional developer convenience: open the browser automatically when launched for testing.
+            if (this._window != null && string.Equals(Environment.GetEnvironmentVariable("BLISH_BROWSER_AUTOSHOW"), "1", StringComparison.Ordinal)) {
+                this._window.Show();
+            }
+        }
+
+        private void CreateUi() {
+            if (this._uiCreated) return;
+            this._uiCreated = true;
+
+            this._iconTexture      = this.ContentsManager.GetTexture("browser-icon.png");
+            this._iconHoverTexture = this.ContentsManager.GetTexture("browser-icon-hover.png", this._iconTexture);
+
+            string dataDirectory = this.DirectoriesManager.GetFullDirectoryPath("browser");
+            if (string.IsNullOrWhiteSpace(dataDirectory)) {
+                dataDirectory = Path.Combine(Path.GetTempPath(), "blish-hud-browser");
+            }
+
+            string profileDirectory = Path.Combine(dataDirectory, "profile");
+            this._session = new BrowserSession(this._settings, profileDirectory);
+
+            this._window = new BrowserWindow(this._settings, this._session, this._iconTexture) {
+                Parent = GameService.Graphics.SpriteScreen
+            };
+
+            this._cornerIcon = new CornerIcon(this._iconTexture, this._iconHoverTexture, "Browser") {
+                Priority = 1337
+            };
+
+            this._cornerIcon.Click += this.OnCornerIconClick;
+        }
+
+        private void OnCornerIconClick(object sender, MouseEventArgs e) {
+            this.ToggleWindow();
+        }
+
+        public void ToggleWindow() {
+            this._window?.ToggleWindow();
+        }
+
+        private void OnToggleKeybindSettingChanged(object sender, ValueChangedEventArgs<KeyBinding> e) {
+            this.BindToggleKeybind(e.NewValue);
+        }
+
+        private void BindToggleKeybind(KeyBinding keyBinding) {
+            if (this._boundToggleKeybind != null) {
+                this._boundToggleKeybind.Activated -= this.OnToggleKeybindActivated;
+                this._boundToggleKeybind.Enabled = false;
+            }
+
+            this._boundToggleKeybind = keyBinding;
+
+            if (this._boundToggleKeybind != null) {
+                this._boundToggleKeybind.BlockSequenceFromGw2 = true;
+                this._boundToggleKeybind.Enabled = true;
+                this._boundToggleKeybind.Activated += this.OnToggleKeybindActivated;
+            }
+        }
+
+        private void OnToggleKeybindActivated(object sender, EventArgs e) {
+            this.ToggleWindow();
+        }
+
+        protected override void Update(GameTime gameTime) {
+            // The browser window manages its own update/layout and browser state polling.
+        }
+
+        protected override void Unload() {
+            if (this._settings?.ToggleWindowKeybind != null) {
+                this._settings.ToggleWindowKeybind.SettingChanged -= this.OnToggleKeybindSettingChanged;
+            }
+
+            if (this._boundToggleKeybind != null) {
+                this._boundToggleKeybind.Activated -= this.OnToggleKeybindActivated;
+                this._boundToggleKeybind.Enabled = false;
+                this._boundToggleKeybind = null;
+            }
+
+            if (this._cornerIcon != null) {
+                this._cornerIcon.Click -= this.OnCornerIconClick;
+                this._cornerIcon.Dispose();
+                this._cornerIcon = null;
+            }
+
+            if (this._window != null) {
+                this._window.Dispose();
+                this._window = null;
+            }
+
+            if (this._session != null) {
+                this._session.Dispose();
+                this._session = null;
+            }
+
+            if (this._iconHoverTexture != null
+                && !ReferenceEquals(this._iconHoverTexture, ContentService.Textures.Error)
+                && !ReferenceEquals(this._iconHoverTexture, this._iconTexture)) {
+                this._iconHoverTexture.Dispose();
+            }
+
+            if (this._iconTexture != null && !ReferenceEquals(this._iconTexture, ContentService.Textures.Error)) {
+                this._iconTexture.Dispose();
+            }
+
+            this._iconHoverTexture = null;
+            this._iconTexture      = null;
+            this._uiCreated        = false;
+
+            Instance = null;
+        }
+
+    }
+
+}
