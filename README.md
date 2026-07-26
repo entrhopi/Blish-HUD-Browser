@@ -52,6 +52,14 @@ development:
 "Blish HUD.exe" --module "C:\path\to\Browser.bhm"
 ```
 
+For UI testing, setting the environment variable `BLISH_BROWSER_AUTOSHOW=1`
+opens the browser window automatically once the module has loaded.
+
+The module's browser profile (cookies, cache, local storage) lives in Blish
+HUD's registered `browser` directory, normally
+`<Blish HUD settings>\browser\profile`. Delete that folder to reset the module's
+browsing data.
+
 ## Settings
 
 | Setting | Default | Description |
@@ -85,18 +93,32 @@ Edge or Chrome inside the Wine prefix, or setting the browser path explicitly in
 the module settings, is the most reliable setup. If you are running under Wine,
 the module automatically passes `--no-sandbox` and `--disable-gpu`.
 
+## Troubleshooting
+
+- **"Browser unavailable" in the window** – the module could not find Edge or
+  Chrome. Install one of them, or set **Browser executable path** in the module
+  settings to the full path of the browser executable, then click **Reload**.
+- **A site shows a bot challenge or broken layout** – make sure Edge/Chrome is
+  up to date. The module strips the `HeadlessChrome` token from the user agent so
+  sites see a normal desktop browser, but some sites still block automation.
+- **Linux / Wine** – see the notes above; pointing the executable path setting
+  at a browser installed inside the Wine prefix is the most reliable option.
+- **Reset cookies/logins** – delete the `browser` directory from Blish HUD's
+  registered module directories (see Install).
+
 ## Limitations
 
 - Audio from web pages is muted (`--mute-audio`); Blish HUD has no web audio
   output pipeline.
-- Native browser dialogs (alert/confirm/prompt) are auto-handled; alerts and
+- Native browser dialogs (alert/confirm/prompt) are auto-handled: alerts and
   leave-page prompts are accepted, confirm/prompt dialogs are dismissed.
 - Downloads are not surfaced in the UI.
-- Holding a letter key does not auto-repeat inside web page inputs (Blish HUD's
-  keyboard hook only reports key-down once); Backspace/Delete/arrow keys do
-  repeat.
 - `Tab` is not blocked from reaching Guild Wars 2 because Blish HUD's keyboard
   hook ignores Tab even while a text input listener is active.
+- The frame quality setting is read when a screencast starts (new tab, resize or
+  reopen); max frame rate is applied immediately.
+- The overlay's keyboard hook only reports one key-down per press, so the module
+  emulates key repeat for held text and navigation/edit keys itself.
 
 ## License
 

@@ -51,7 +51,6 @@ namespace Browser {
         private volatile BrowserSessionStatus _status = BrowserSessionStatus.NotStarted;
         private volatile string _errorMessage;
         private volatile bool _disposed;
-        private volatile bool _keepBrowserOnStop;
         private Task _pendingStart;
         private string _lastUrl;
 
@@ -126,7 +125,7 @@ namespace Browser {
         /// Stops the browser. If the window is being hidden and "Keep browser running" is disabled,
         /// the current URL is remembered and reopened the next time the browser starts.
         /// </summary>
-        public Task StopAsync(bool keepForReopen = true) {
+        public Task StopAsync() {
             lock (this._lifecycleLock) {
                 if (this._disposed) return Task.CompletedTask;
 
@@ -134,7 +133,6 @@ namespace Browser {
                     return Task.CompletedTask;
                 }
 
-                this._keepBrowserOnStop = keepForReopen;
                 this._status = BrowserSessionStatus.Stopping;
                 return this.Enqueue(this.StopCoreAsync);
             }
@@ -207,6 +205,7 @@ namespace Browser {
         }
 
         private async Task StopCoreAsync() {
+            Logger.Debug("Stopping browser session.");
             this.CaptureLastUrl();
 
             await this.StopDecodeLoopAsync().ConfigureAwait(false);
@@ -217,7 +216,6 @@ namespace Browser {
                 this._tabs.Clear();
             }
 
-            BrowserTab active = this._activeTab;
             this._activeTab = null;
 
             foreach (BrowserTab tab in tabs) {
@@ -431,19 +429,16 @@ namespace Browser {
             if (this._browser == null) return null;
 
             IPage page = await this._browser.NewPageAsync().ConfigureAwait(false);
-            await page.SetViewportAsync(CreateViewportOptions(this.ViewportWidth, this.ViewportHeight)).ConfigureAwait(false);
+            await this.PreparePageAsync(page).ConfigureAwait(false);
 
-            var tab = new BrowserTab(page, page.Client);
-
-            page.Popup         += this.OnPagePopup;
-            page.Close         += (sender, args) => this.OnPageClosed(tab);
-            page.Load          += (sender, args) => this.OnPageLoad(tab);
-            page.FrameNavigated += (sender, args) => this.OnPageFrameNavigated(tab, args);
-            page.Dialog        += this.OnPageDialog;
-
-            lock (this._tabsLock) {
-                this._tabs.Add(tab);
+            try {
+                // Avoid an extra about:blank entry so Back is disabled on a freshly opened tab.
+                await page.Client.SendAsync("Page.resetNavigationHistory").ConfigureAwait(false);
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Resetting navigation history on a new tab failed.");
             }
+
+            var tab = this.RegisterTab(page);
 
             if (select) {
                 await this.SelectTabCoreAsync(tab).ConfigureAwait(false);
@@ -456,6 +451,42 @@ namespace Browser {
             }
 
             return tab;
+        }
+
+        private BrowserTab RegisterTab(IPage page) {
+            var tab = new BrowserTab(page, page.Client);
+
+            page.Popup          += this.OnPagePopup;
+            page.Close          += (sender, args) => this.OnPageClosed(tab);
+            page.Load           += (sender, args) => this.OnPageLoad(tab);
+            page.FrameNavigated += (sender, args) => this.OnPageFrameNavigated(tab, args);
+            page.Dialog         += this.OnPageDialog;
+
+            lock (this._tabsLock) {
+                this._tabs.Add(tab);
+            }
+
+            return tab;
+        }
+
+        private async Task PreparePageAsync(IPage page) {
+            try {
+                await page.SetViewportAsync(CreateViewportOptions(this.ViewportWidth, this.ViewportHeight)).ConfigureAwait(false);
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Setting the page viewport failed.");
+            }
+
+            try {
+                // Headless Chrome/Edge advertises "HeadlessChrome" in its user agent, which causes many
+                // public sites to serve bot challenges. Present the regular browser identity instead.
+                string userAgent = await page.EvaluateExpressionAsync<string>("navigator.userAgent").ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(userAgent) && userAgent.IndexOf("Headless", StringComparison.OrdinalIgnoreCase) >= 0) {
+                    string sanitized = userAgent.Replace("HeadlessChrome", "Chrome").Replace("HeadlessEdg", "Edg");
+                    await page.SetUserAgentAsync(sanitized).ConfigureAwait(false);
+                }
+            } catch (Exception ex) {
+                Logger.Debug(ex, "Adjusting the page user agent failed.");
+            }
         }
 
         private async Task SelectTabCoreAsync(BrowserTab tab) {
@@ -607,43 +638,31 @@ namespace Browser {
         private async Task AdoptPopupAsync(IPage popup) {
             if (this._browser == null || popup == null || popup.IsClosed) return;
 
+            if (popup == null || popup.IsClosed) return;
+
+            BrowserTab existing = null;
+            string popupTargetId = popup.Target?.TargetId;
+
+            lock (this._tabsLock) {
+                existing = this._tabs.FirstOrDefault(t => string.Equals(t.Page?.Target?.TargetId, popupTargetId, StringComparison.Ordinal));
+            }
+
+            if (existing != null) {
+                await this.SelectTabCoreAsync(existing).ConfigureAwait(false);
+                return;
+            }
+
             if (this.TabCount >= MaxTabs) {
                 Logger.Warn("Maximum tab count reached; closing popup.");
                 try { await popup.CloseAsync().ConfigureAwait(false); } catch { /* ignore */ }
                 return;
             }
 
-            await this.CreateTabCoreAsync(null, select: true, existingPage: popup).ConfigureAwait(false);
-        }
+            await this.PreparePageAsync(popup).ConfigureAwait(false);
+            BrowserTab tab = this.RegisterTab(popup);
 
-        private async Task<BrowserTab> CreateTabCoreAsync(string url, bool select, IPage existingPage) {
-            if (this._browser == null || existingPage == null || existingPage.IsClosed) return null;
-
-            IPage page = existingPage;
-            try {
-                await page.SetViewportAsync(CreateViewportOptions(this.ViewportWidth, this.ViewportHeight)).ConfigureAwait(false);
-            } catch (Exception ex) {
-                Logger.Debug(ex, "Setting viewport on popup failed.");
-            }
-
-            var tab = new BrowserTab(page, page.Client);
-
-            page.Popup          += this.OnPagePopup;
-            page.Close          += (sender, args) => this.OnPageClosed(tab);
-            page.Load           += (sender, args) => this.OnPageLoad(tab);
-            page.FrameNavigated += (sender, args) => this.OnPageFrameNavigated(tab, args);
-            page.Dialog         += this.OnPageDialog;
-
-            lock (this._tabsLock) {
-                this._tabs.Add(tab);
-            }
-
-            if (select) {
-                await this.SelectTabCoreAsync(tab).ConfigureAwait(false);
-            }
-
+            await this.SelectTabCoreAsync(tab).ConfigureAwait(false);
             await this.RefreshTabStateAsync(tab).ConfigureAwait(false);
-            return tab;
         }
 
         private void OnPageLoad(BrowserTab tab) {
@@ -658,10 +677,13 @@ namespace Browser {
             if (tab == null || tab.IsClosed) return;
 
             try {
-                string url = args?.Frame?.Url;
-                if (!string.IsNullOrWhiteSpace(url) && url != tab.Url) {
-                    tab.Url = url;
-                    tab.Touch();
+                IFrame frame = args?.Frame;
+                if (frame != null && ReferenceEquals(frame, tab.Page.MainFrame)) {
+                    string url = frame.Url;
+                    if (!string.IsNullOrWhiteSpace(url) && url != tab.Url) {
+                        tab.Url = url;
+                        tab.Touch();
+                    }
                 }
             } catch {
                 // Ignore transient frame state.
@@ -749,9 +771,12 @@ namespace Browser {
                     JObject history = await tab.Cdp.SendAsync<JObject>("Page.getNavigationHistory").ConfigureAwait(false);
                     int index = history.Value<int?>("currentIndex") ?? 0;
                     JArray entries = history["entries"] as JArray;
-                    if (entries == null || index <= 0 || index - 1 >= entries.Count) return;
+                    if (entries == null) return;
 
-                    long entryId = entries[index - 1].Value<long>("id");
+                    int targetIndex = GetEffectiveBackIndex(entries, index);
+                    if (targetIndex < 0) return;
+
+                    long entryId = entries[targetIndex].Value<long>("id");
                     tab.IsLoading = true;
                     tab.Touch();
                     await tab.Cdp.SendAsync("Page.navigateToHistoryEntry", new { entryId }).ConfigureAwait(false);
@@ -879,7 +904,7 @@ namespace Browser {
                     JToken entry = entries[clampedIndex];
                     url = entry.Value<string>("url") ?? url;
                     title = entry.Value<string>("title");
-                    canGoBack = clampedIndex > 0;
+                    canGoBack = GetEffectiveBackIndex(entries, clampedIndex) >= 0;
                     canGoForward = clampedIndex < entries.Count - 1;
                 }
 
@@ -918,6 +943,24 @@ namespace Browser {
             } catch (Exception ex) {
                 Logger.Debug(ex, "Refreshing tab state failed.");
             }
+        }
+
+        /// <summary>
+        /// Finds the previous meaningful history entry, skipping the about:blank entry that new
+        /// tabs start with so Back is disabled until the user has actually navigated somewhere.
+        /// </summary>
+        private static int GetEffectiveBackIndex(JArray entries, int currentIndex) {
+            if (entries == null) return -1;
+
+            for (int i = currentIndex - 1; i >= 0 && i < entries.Count; i--) {
+                string entryUrl = entries[i]?.Value<string>("url");
+                if (!string.IsNullOrEmpty(entryUrl)
+                    && !string.Equals(entryUrl, "about:blank", StringComparison.OrdinalIgnoreCase)) {
+                    return i;
+                }
+            }
+
+            return -1;
         }
 
         #endregion
@@ -1171,12 +1214,12 @@ namespace Browser {
         /// Takes the newest decoded frame, if one is available. The caller must pass it
         /// back via <see cref="ReturnFrame"/> once uploaded to a texture.
         /// </summary>
-        internal bool TryTakeLatestFrame(out FrameBuffer frame) {
+        public bool TryTakeLatestFrame(out FrameBuffer frame) {
             frame = Interlocked.Exchange(ref this._latestFrame, null);
             return frame != null;
         }
 
-        internal void ReturnFrame(FrameBuffer frame) {
+        public void ReturnFrame(FrameBuffer frame) {
             this.ReturnFrameBuffer(frame);
         }
 

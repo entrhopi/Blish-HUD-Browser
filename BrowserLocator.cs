@@ -113,7 +113,7 @@ namespace Browser {
                 foreach (string root in roots) {
                     string keyPath = $@"{root}\{executable}";
 
-                    foreach (string hive in new[] { "HKLM", "HKCU" }) {
+                    foreach (string hive in new[] { "HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER" }) {
                         string value = null;
                         try {
                             value = Microsoft.Win32.Registry.GetValue($@"{hive}\{keyPath}", string.Empty, null) as string;
@@ -129,12 +129,12 @@ namespace Browser {
         }
 
         private static IEnumerable<string> GetCommonPathCandidates() {
-            var roots = new List<string>();
+            var rootFolders = new List<string>();
 
             void AddRoot(Environment.SpecialFolder folder, string suffix) {
                 try {
                     string root = Environment.GetFolderPath(folder);
-                    if (!string.IsNullOrEmpty(root)) roots.Add(Path.Combine(root, suffix));
+                    if (!string.IsNullOrEmpty(root)) rootFolders.Add(Path.Combine(root, suffix));
                 } catch {
                     // Ignore unavailable special folders.
                 }
@@ -142,7 +142,7 @@ namespace Browser {
 
             void AddEnvRoot(string variable, string suffix) {
                 string root = Environment.GetEnvironmentVariable(variable);
-                if (!string.IsNullOrWhiteSpace(root)) roots.Add(Path.Combine(root, suffix));
+                if (!string.IsNullOrWhiteSpace(root)) rootFolders.Add(Path.Combine(root, suffix));
             }
 
             var relativePaths = new[] {
@@ -152,7 +152,6 @@ namespace Browser {
                 @"Chromium\Application\chrome.exe"
             };
 
-            var rootFolders = new List<string>();
             AddRoot(Environment.SpecialFolder.ProgramFilesX86, string.Empty);
             AddRoot(Environment.SpecialFolder.ProgramFiles, string.Empty);
             AddRoot(Environment.SpecialFolder.LocalApplicationData, string.Empty);

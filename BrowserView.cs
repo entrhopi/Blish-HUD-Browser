@@ -74,7 +74,6 @@ namespace Browser {
             this._session = session ?? throw new ArgumentNullException(nameof(session));
             this._sessionGeneration = session.Generation;
 
-            this.CapturesInput();
             this.Size = new Point(800, 500);
 
             GameService.Input.Mouse.MouseMoved             += this.OnGlobalMouseMoved;

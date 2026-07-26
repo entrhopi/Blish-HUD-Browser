@@ -37,6 +37,8 @@ namespace Browser {
 
         private int _lastStateRefreshTimestamp;
         private bool _layoutInitialized;
+        private Point _initialLocation;
+        private Point _lastScreenSize = Point.Zero;
 
         public BrowserWindow(BrowserSettings settings, BrowserSession session, Texture2D emblem) {
             this._settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -55,8 +57,9 @@ namespace Browser {
             this.Id              = "entrhopi_browser_window_v1";
 
             Point screenSize = GameService.Graphics.SpriteScreen.Size;
-            this.Location = new Point(Math.Max(0, (screenSize.X - this.Width) / 2),
-                                      Math.Max(0, (screenSize.Y - this.Height) / 2));
+            this._initialLocation = new Point(Math.Max(0, (screenSize.X - this.Width) / 2),
+                                              Math.Max(0, (screenSize.Y - this.Height) / 2));
+            this.Location = this._initialLocation;
 
             this._tabStrip = new TabStrip(session) {
                 Parent = this
@@ -184,22 +187,90 @@ namespace Browser {
         }
 
         protected override void OnShown(EventArgs e) {
+            // WindowBase2.Show has already restored any saved position/size at this point.
+            Point screen = GameService.Graphics.SpriteScreen.Size;
+            this.ApplyScreenBounds(screen, firstShow: this._lastScreenSize == Point.Zero);
+            Logger.Debug("Browser window shown at {location} on screen {screen}.", this.Location, screen);
+
             this.EnsureLayout();
             base.OnShown(e);
             this._session.StartAsync();
         }
 
+        private void ApplyScreenBounds(Point screen, bool firstShow) {
+            if (screen.X <= 0 || screen.Y <= 0) return;
+
+            Point previousScreen = this._lastScreenSize;
+            this._lastScreenSize = screen;
+
+            int targetWidth  = Math.Min(this.Width, Math.Max(MinWindowWidth, screen.X));
+            int targetHeight = Math.Min(this.Height, Math.Max(MinWindowHeight, screen.Y));
+
+            if (targetWidth != this.Width || targetHeight != this.Height) {
+                this.Size = new Point(targetWidth, targetHeight);
+            }
+
+            bool wasCentered;
+
+            if (previousScreen.X <= 0 || previousScreen.Y <= 0) {
+                // On the very first show, only recenter if the saved/default position is still the
+                // one computed when the window was constructed (Show may have clamped it already).
+                Point clampedInitial = new Point(MathHelper.Clamp(this._initialLocation.X, 0, Math.Max(0, screen.X - 64)),
+                                                 MathHelper.Clamp(this._initialLocation.Y, 0, Math.Max(0, screen.Y - 64)));
+                wasCentered = firstShow && (this.Location == this._initialLocation || this.Location == clampedInitial);
+            } else {
+                wasCentered = Math.Abs(this.Location.X - Math.Max(0, (previousScreen.X - this.Width) / 2)) <= 4
+                              && Math.Abs(this.Location.Y - Math.Max(0, (previousScreen.Y - this.Height) / 2)) <= 4;
+            }
+
+            if (wasCentered) {
+                this.Location = new Point(Math.Max(0, (screen.X - this.Width) / 2),
+                                          Math.Max(0, (screen.Y - this.Height) / 2));
+            } else {
+                this.Location = new Point(MathHelper.Clamp(this.Location.X, 0, Math.Max(0, screen.X - this.Width)),
+                                          MathHelper.Clamp(this.Location.Y, 0, Math.Max(0, screen.Y - this.Height)));
+            }
+        }
+
         protected override void OnHidden(EventArgs e) {
-            this._browserView.ReleaseKeyboardCapture();
-            this._addressBar.Focused = false;
+            // WindowBase2's constructor sets Visible = false, which calls OnHidden before our children exist.
+            if (this._browserView != null) {
+                this._browserView.ReleaseKeyboardCapture();
+            }
+
+            if (this._addressBar != null) {
+                this._addressBar.Focused = false;
+            }
+
             base.OnHidden(e);
 
-            if (!this._settings.GetKeepBrowserRunning()) {
-                this._session.StopAsync();
+            if (this._session != null && this._settings != null) {
+                Logger.Debug("Browser window hidden.");
+                if (!this._settings.GetKeepBrowserRunning()) {
+                    this._session.StopAsync();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Called when Guild Wars 2 exits. The overlay disappears with the game, so hide the
+        /// browser immediately (without waiting for the fade animation) and release resources.
+        /// </summary>
+        public void HandleGameClosed() {
+            if (this.Visible) {
+                this.Visible = false;
+            } else if (this._browserView != null && this._settings != null && !this._settings.GetKeepBrowserRunning()) {
+                this._session?.StopAsync();
             }
         }
 
         public override void UpdateContainer(GameTime gameTime) {
+            // The overlay can be resized when the game window moves, changes resolution or UI scale.
+            Point screen = GameService.Graphics.SpriteScreen.Size;
+            if (screen != this._lastScreenSize && screen.X > 0 && screen.Y > 0) {
+                this.ApplyScreenBounds(screen, firstShow: false);
+            }
+
             this.LayoutChildren();
             this.UpdateUiState();
             base.UpdateContainer(gameTime);

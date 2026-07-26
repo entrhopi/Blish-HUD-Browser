@@ -8,7 +8,7 @@ namespace Browser {
     /// <summary>
     /// Reusable RGBA pixel buffer for a decoded screencast frame.
     /// </summary>
-    internal sealed class FrameBuffer {
+    public sealed class FrameBuffer {
 
         public byte[] Pixels = Array.Empty<byte>();
 

@@ -11,7 +11,7 @@
   "directories": [
     "browser"
   ],
-  "enabled_without_gw2": true,
+  "enable_without_gw2": true,
   "url": "https://github.com/entrhopi/Blish-HUD-Browser",
   "contributors": [
     {

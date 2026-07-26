@@ -97,13 +97,20 @@ namespace Browser {
             };
 
             this._cornerIcon.Click += this.OnCornerIconClick;
+            GameService.GameIntegration.Gw2Instance.Gw2Closed += this.OnGw2Closed;
+        }
+
+        private void OnGw2Closed(object sender, EventArgs e) {
+            this._window?.HandleGameClosed();
         }
 
         private void OnCornerIconClick(object sender, MouseEventArgs e) {
+            Logger.Debug("Browser corner icon clicked.");
             this.ToggleWindow();
         }
 
         public void ToggleWindow() {
+            Logger.Debug("Toggle browser window requested (currently visible: {visible}).", this._window?.Visible);
             this._window?.ToggleWindow();
         }
 
@@ -121,6 +128,7 @@ namespace Browser {
 
             if (this._boundToggleKeybind != null) {
                 this._boundToggleKeybind.BlockSequenceFromGw2 = true;
+                this._boundToggleKeybind.IgnoreWhenInTextField = false;
                 this._boundToggleKeybind.Enabled = true;
                 this._boundToggleKeybind.Activated += this.OnToggleKeybindActivated;
             }
@@ -150,6 +158,8 @@ namespace Browser {
                 this._cornerIcon.Dispose();
                 this._cornerIcon = null;
             }
+
+            GameService.GameIntegration.Gw2Instance.Gw2Closed -= this.OnGw2Closed;
 
             if (this._window != null) {
                 this._window.Dispose();
