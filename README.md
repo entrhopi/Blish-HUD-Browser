@@ -37,6 +37,25 @@ dotnet build Browser.csproj -c Release
 
 The packaged module is written to `bin\x64\Release\Browser.bhm`.
 
+## Debugging
+
+`Properties\launchSettings.json` provides two Visual Studio debug profiles that launch
+Blish HUD from `C:\Projects\Blish.HUD\Blish HUD.exe`:
+
+- **Run with Blish HUD** – overlays Guild Wars 2 with the freshly built debug module.
+- **Run with Powershell HUD** – overlays a PowerShell console instead of the game:
+
+  ```text
+  --debug --module "<project>\bin\x64\Debug\Browser.bhm" -p powershell -w ConsoleWindowClass
+  ```
+
+Select the profile from Visual Studio's debug target dropdown and press **F5**. The
+module path is generated from `$(ProjectDir)$(OutputPath)$(TargetName).bhm`, so it
+follows the active build configuration automatically.
+
+For UI testing, setting the environment variable `BLISH_BROWSER_AUTOSHOW=1`
+opens the browser window automatically once the module has loaded.
+
 > **Why PuppeteerSharp 18.x?**
 > Blish HUD embeds `System.Text.Json` 5.0 (via Costura.Fody) and resolves it
 > before module-local assemblies. PuppeteerSharp 18.x is the newest release line
@@ -51,9 +70,6 @@ development:
 ```powershell
 "Blish HUD.exe" --module "C:\path\to\Browser.bhm"
 ```
-
-For UI testing, setting the environment variable `BLISH_BROWSER_AUTOSHOW=1`
-opens the browser window automatically once the module has loaded.
 
 The module's browser profile (cookies, cache, local storage) lives in Blish
 HUD's registered `browser` directory, normally

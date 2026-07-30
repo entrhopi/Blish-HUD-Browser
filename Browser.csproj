@@ -58,6 +58,7 @@
   <ItemGroup>
     <None Include="manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="ref\**\*" CopyToOutputDirectory="PreserveNewest" Link="ref\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Update="Properties\launchSettings.json" CopyToOutputDirectory="Never" />
   </ItemGroup>
 
   <Import Project="build\Browser.targets" />
