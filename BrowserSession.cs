@@ -641,11 +641,13 @@ namespace Browser {
             if (popup == null || popup.IsClosed) return;
 
             BrowserTab existing = null;
+#pragma warning disable CS0618 // IPage.Target is obsolete but still exposes the target id needed to dedupe duplicate Popup events.
             string popupTargetId = popup.Target?.TargetId;
 
             lock (this._tabsLock) {
                 existing = this._tabs.FirstOrDefault(t => string.Equals(t.Page?.Target?.TargetId, popupTargetId, StringComparison.Ordinal));
             }
+#pragma warning restore CS0618
 
             if (existing != null) {
                 await this.SelectTabCoreAsync(existing).ConfigureAwait(false);

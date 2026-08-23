@@ -23,6 +23,9 @@ benefits from the security updates of the installed browser.
 - Corner icon and configurable hotkey (default `Ctrl+Shift+O`) to toggle the window
 - Pauses the browser when the window is closed to keep memory usage low
 
+The corner icon is a recoloring of Guild Wars 2 UI texture `157390` (the blue
+globe), mapped to the warm beige palette of Blish HUD's own corner icon.
+
 ## Requirements
 
 - Blish HUD 1.2.0 or newer
