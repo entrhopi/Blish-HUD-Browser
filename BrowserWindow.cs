@@ -46,7 +46,7 @@ namespace Browser {
 
             this.ConstructWindow(AsyncTexture2D.FromAssetId(155985), WindowRigidRegion, ContentRegionRect, DefaultWindowSize);
 
-            this.Title           = "Browser";
+            this.Title           = "Magitech Browser";
             this.Subtitle        = "Ready";
             this.Emblem          = emblem;
             this.CanClose        = true;

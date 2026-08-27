@@ -18,7 +18,8 @@
     <Version>0.1.0</Version>
     <AssemblyVersion>0.1.0.0</AssemblyVersion>
     <FileVersion>0.1.0.0</FileVersion>
-    <Product>Blish HUD Browser Module</Product>
+    <Product>Magitech Browser</Product>
+    <AssemblyTitle>Magitech Browser</AssemblyTitle>
     <Company>entrhopi</Company>
     <DebugType>full</DebugType>
     <DebugSymbols>true</DebugSymbols>

@@ -601,13 +601,13 @@ namespace Browser {
                 case BrowserSessionStatus.Stopping:
                     return "Closing browser...";
                 case BrowserSessionStatus.Failed:
-                    return "Browser unavailable\n\n"
+                    return "Magitech Browser unavailable\n\n"
                            + this._session.ErrorMessage
                            + "\n\nClick Reload to try again, or set the browser executable path in the module settings.";
                 case BrowserSessionStatus.Running:
                     return "Loading page...";
                 default:
-                    return "Click the globe icon or press the toggle hotkey to open the browser.";
+                    return "Click the globe icon or press the toggle hotkey to open Magitech Browser.";
             }
         }
 

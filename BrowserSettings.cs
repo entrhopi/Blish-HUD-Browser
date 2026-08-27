@@ -52,7 +52,7 @@ namespace Browser {
                     ToggleKeybindKey,
                     new KeyBinding(ModifierKeys.Shift | ModifierKeys.Ctrl, Keys.O),
                     () => "Toggle window keybind",
-                    () => "Global hotkey that shows or hides the browser window."),
+                    () => "Global hotkey that shows or hides the Magitech Browser window."),
 
                 FrameQuality = settings.DefineSetting(
                     FrameQualityKey,

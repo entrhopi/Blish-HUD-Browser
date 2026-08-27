@@ -1,8 +1,8 @@
-# Browser (Blish HUD module)
+# Magitech Browser (Blish HUD module)
 
 Browse the web without leaving Guild Wars 2.
 
-`Browser` is a Blish HUD module targeting **.NET Framework 4.7.2**. It drives the
+`Magitech Browser` is a Blish HUD module targeting **.NET Framework 4.7.2**. It drives the
 Microsoft Edge or Google Chrome installation that is already on your machine in
 headless mode through **PuppeteerSharp** (Chrome DevTools Protocol), captures the
 page with `Page.startScreencast`, and renders the frames inside a native-looking
@@ -57,7 +57,7 @@ module path is generated from `$(ProjectDir)$(OutputPath)$(TargetName).bhm`, so 
 follows the active build configuration automatically.
 
 For UI testing, setting the environment variable `BLISH_BROWSER_AUTOSHOW=1`
-opens the browser window automatically once the module has loaded.
+opens the Magitech Browser window automatically once the module has loaded.
 
 > **Why PuppeteerSharp 18.x?**
 > Blish HUD embeds `System.Text.Json` 5.0 (via Costura.Fody) and resolves it
@@ -114,7 +114,7 @@ the module automatically passes `--no-sandbox` and `--disable-gpu`.
 
 ## Troubleshooting
 
-- **"Browser unavailable" in the window** – the module could not find Edge or
+- **"Magitech Browser unavailable" in the window** – the module could not find Edge or
   Chrome. Install one of them, or set **Browser executable path** in the module
   settings to the full path of the browser executable, then click **Reload**.
 - **A site shows a bot challenge or broken layout** – make sure Edge/Chrome is

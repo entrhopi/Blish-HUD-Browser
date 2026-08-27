@@ -61,7 +61,7 @@ namespace Browser {
             try {
                 this.CreateUi();
             } catch (Exception ex) {
-                Logger.Error(ex, "Failed to initialize the Browser module UI.");
+                Logger.Error(ex, "Failed to initialize the Magitech Browser module UI.");
             }
 
             // Base handler must be called.
@@ -92,7 +92,7 @@ namespace Browser {
                 Parent = GameService.Graphics.SpriteScreen
             };
 
-            this._cornerIcon = new CornerIcon(this._iconTexture, this._iconHoverTexture, "Browser") {
+            this._cornerIcon = new CornerIcon(this._iconTexture, this._iconHoverTexture, "Magitech Browser") {
                 Priority = 1337
             };
 
@@ -105,12 +105,12 @@ namespace Browser {
         }
 
         private void OnCornerIconClick(object sender, MouseEventArgs e) {
-            Logger.Debug("Browser corner icon clicked.");
+            Logger.Debug("Magitech Browser corner icon clicked.");
             this.ToggleWindow();
         }
 
         public void ToggleWindow() {
-            Logger.Debug("Toggle browser window requested (currently visible: {visible}).", this._window?.Visible);
+            Logger.Debug("Toggle Magitech Browser window requested (currently visible: {visible}).", this._window?.Visible);
             this._window?.ToggleWindow();
         }
 
