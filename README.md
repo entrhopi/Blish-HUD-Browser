@@ -13,7 +13,8 @@ benefits from the security updates of the installed browser.
 
 ## Features
 
-- Blish HUD window with tabs, back/forward, reload/stop, address/search bar
+- Tabbed Guild Wars 2-style window with a sidebar for **Browser**, **Favorites** (placeholder for bookmarks) and **Settings**
+- Browser tab with its own page tabs, back/forward, reload/stop, address/search bar
 - Full JavaScript/CSS rendering using the installed Edge or Chrome
 - Mouse, wheel, keyboard and text input forwarding
 - Persistent, isolated browser profile (cookies/login survive restarts, separate
@@ -96,6 +97,9 @@ browsing data.
 - **Click inside the page** to give it keyboard focus. A blue border shows that
   the page receives keyboard input; all typed keys are blocked from reaching the
   game while focused.
+- **Sidebar tabs** switch between the browser, the Favorites placeholder and the
+  module Settings. The browser session keeps running while you visit another
+  sidebar tab.
 - **Escape** releases keyboard focus (and closes the window if the page is not
   focused).
 - **Ctrl+L** focuses the address bar, **Enter** navigates, **F5 / Ctrl+R**

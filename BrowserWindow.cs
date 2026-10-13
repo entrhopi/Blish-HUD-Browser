@@ -2,179 +2,87 @@ using System;
 using Blish_HUD;
 using Blish_HUD.Content;
 using Blish_HUD.Controls;
-using Blish_HUD.Input;
+using Blish_HUD.Settings;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace Browser {
 
     /// <summary>
-    /// The in-game browser window: a standard Guild Wars 2 style window hosting a tab strip,
-    /// navigation toolbar and the rendered browser viewport.
+    /// The Magitech Browser window: a standard Guild Wars 2 tabbed window with sidebar tabs
+    /// for the browser, favorites and module settings.
     /// </summary>
-    public sealed class BrowserWindow : WindowBase2 {
+    public sealed class BrowserWindow : TabbedWindow2 {
 
         private static readonly Logger Logger = Logger.GetLogger<BrowserWindow>();
 
         private static readonly Rectangle WindowRigidRegion = new Rectangle(40, 26, 913, 691);
-        private static readonly Rectangle ContentRegionRect  = new Rectangle(70, 71, 839, 605);
+        // 58px left inset leaves room for the 46px sidebar and its tabs.
+        private static readonly Rectangle ContentRegionRect  = new Rectangle(98, 71, 811, 605);
         private static readonly Point DefaultWindowSize      = new Point(1180, 800);
 
         private const int MinWindowWidth  = 760;
         private const int MinWindowHeight = 520;
-        private const int StateRefreshIntervalMs = 350;
 
         private readonly BrowserSettings _settings;
         private readonly BrowserSession _session;
+        private readonly Tab _browserTab;
+        private readonly Tab _favoritesTab;
+        private readonly Tab _settingsTab;
 
-        private readonly TabStrip _tabStrip;
-        private readonly StandardButton _backButton;
-        private readonly StandardButton _forwardButton;
-        private readonly StandardButton _reloadButton;
-        private readonly TextBox _addressBar;
-        private readonly StandardButton _goButton;
-        private readonly BrowserView _browserView;
-
-        private int _lastStateRefreshTimestamp;
-        private bool _layoutInitialized;
+        private BrowserPanel _browserPanel;
         private Point _initialLocation;
         private Point _lastScreenSize = Point.Zero;
 
-        public BrowserWindow(BrowserSettings settings, BrowserSession session, Texture2D emblem) {
+        public BrowserWindow(BrowserSettings settings, BrowserSession session, Texture2D emblem, Texture2D tabIcon, SettingCollection moduleSettings)
+            : base(AsyncTexture2D.FromAssetId(155985), WindowRigidRegion, ContentRegionRect, DefaultWindowSize) {
             this._settings = settings ?? throw new ArgumentNullException(nameof(settings));
             this._session  = session ?? throw new ArgumentNullException(nameof(session));
 
-            this.ConstructWindow(AsyncTexture2D.FromAssetId(155985), WindowRigidRegion, ContentRegionRect, DefaultWindowSize);
-
-            this.Title           = "Magitech Browser";
-            this.Subtitle        = "Ready";
-            this.Emblem          = emblem;
-            this.CanClose        = true;
+            this.Title              = "Magitech Browser";
+            this.Subtitle           = "Browser";
+            this.Emblem             = emblem;
+            this.CanClose           = true;
             this.CanCloseWithEscape = true;
-            this.CanResize       = true;
-            this.SavesPosition   = true;
-            this.SavesSize       = true;
-            this.Id              = "entrhopi_browser_window_v1";
+            this.CanResize          = true;
+            this.SavesPosition      = true;
+            this.SavesSize          = true;
+            this.Id                 = "entrhopi_browser_window_v1";
 
             Point screenSize = GameService.Graphics.SpriteScreen.Size;
             this._initialLocation = new Point(Math.Max(0, (screenSize.X - this.Width) / 2),
                                               Math.Max(0, (screenSize.Y - this.Height) / 2));
             this.Location = this._initialLocation;
 
-            this._tabStrip = new TabStrip(session) {
-                Parent = this
-            };
+            this._browserTab = new Tab(new AsyncTexture2D(tabIcon ?? emblem),
+                                       () => new BrowserTabView(this._session, this.OnBrowserPanelChanged),
+                                       "Browser");
 
-            this._backButton = new StandardButton {
-                Text   = "Back",
-                Parent = this,
-                Size   = new Point(48, 26)
-            };
+            this._favoritesTab = new Tab(AsyncTexture2D.FromAssetId(156627),
+                                         () => new FavoritesTabView(),
+                                         "Favorites");
 
-            this._forwardButton = new StandardButton {
-                Text   = "Fwd",
-                Parent = this,
-                Size   = new Point(44, 26)
-            };
+            this._settingsTab = new Tab(AsyncTexture2D.FromAssetId(155052),
+                                        () => new SettingsTabView(moduleSettings),
+                                        "Settings");
 
-            this._reloadButton = new StandardButton {
-                Text   = "Reload",
-                Parent = this,
-                Size   = new Point(62, 26)
-            };
-
-            this._addressBar = new TextBox {
-                Parent          = this,
-                PlaceholderText = "Search or enter address",
-                MaxLength       = 4096
-            };
-
-            this._goButton = new StandardButton {
-                Text   = "Go",
-                Parent = this,
-                Size   = new Point(40, 26)
-            };
-
-            this._browserView = new BrowserView(session) {
-                Parent = this
-            };
-
-            this.WireEvents();
-            this.EnsureLayout();
+            this.Tabs.Add(this._browserTab);
+            this.Tabs.Add(this._favoritesTab);
+            this.Tabs.Add(this._settingsTab);
         }
 
-        private void WireEvents() {
-            this._backButton.Click += (sender, args) => {
-                this._browserView.ReleaseKeyboardCapture();
-                this._session.GoBackAsync();
-            };
-
-            this._forwardButton.Click += (sender, args) => {
-                this._browserView.ReleaseKeyboardCapture();
-                this._session.GoForwardAsync();
-            };
-
-            this._reloadButton.Click += (sender, args) => {
-                this._browserView.ReleaseKeyboardCapture();
-                if (this._session.Status == BrowserSessionStatus.Running) {
-                    this._session.ReloadOrStopAsync();
-                } else {
-                    this._session.StartAsync();
-                }
-            };
-
-            this._goButton.Click += (sender, args) => this.NavigateFromAddressBar();
-
-            this._addressBar.EnterPressed += (sender, args) => this.NavigateFromAddressBar();
-
-            this._addressBar.InputFocusChanged += (sender, args) => {
-                if (args.Value) {
-                    this._browserView.ReleaseKeyboardCapture();
-                }
-            };
-
-            this._tabStrip.TabSelected += (sender, args) => {
-                this._browserView.ReleaseKeyboardCapture();
-                this._session.SelectTabAsync(args.Value);
-            };
-
-            this._tabStrip.TabClosed += (sender, args) => {
-                this._browserView.ReleaseKeyboardCapture();
-                this._session.CloseTabAsync(args.Value);
-            };
-
-            this._tabStrip.NewTabRequested += (sender, args) => this._session.NewTabAsync();
-
-            this._browserView.FocusAddressBarRequested += (sender, args) => this.FocusAddressBar();
-            this._browserView.BackRequested          += (sender, args) => this._session.GoBackAsync();
-            this._browserView.ForwardRequested       += (sender, args) => this._session.GoForwardAsync();
-            this._browserView.ReloadRequested        += (sender, args) => this._session.ReloadOrStopAsync();
-            this._browserView.NewTabRequested        += (sender, args) => this._session.NewTabAsync();
-            this._browserView.CloseTabRequested      += (sender, args) => {
-                BrowserTab active = this._session.ActiveTab;
-                if (active != null) {
-                    this._session.CloseTabAsync(active);
-                }
-            };
-            this._browserView.SwitchTabRequested += (sender, args) => this._session.SelectRelativeTabAsync(args.Value);
+        private void OnBrowserPanelChanged(BrowserPanel panel) {
+            this._browserPanel = panel;
         }
 
-        private void FocusAddressBar() {
-            this._browserView.ReleaseKeyboardCapture();
-            this._addressBar.Focused = true;
-        }
+        protected override void OnTabChanged(ValueChangedEventArgs<Tab> e) {
+            base.OnTabChanged(e);
 
-        private void NavigateFromAddressBar() {
-            string text = this._addressBar.Text;
-            this._browserView.ReleaseKeyboardCapture();
-            this._addressBar.Focused = false;
+            this.UpdateSubtitle();
 
-            this._session.NavigateAsync(text);
-            if (this._session.Status != BrowserSessionStatus.Running) {
+            if (this.Visible && ReferenceEquals(e.NewValue, this._browserTab)) {
                 this._session.StartAsync();
             }
-
-            this._browserView.CaptureKeyboard();
         }
 
         protected override Point HandleWindowResize(Point newSize) {
@@ -190,11 +98,13 @@ namespace Browser {
             // WindowBase2.Show has already restored any saved position/size at this point.
             Point screen = GameService.Graphics.SpriteScreen.Size;
             this.ApplyScreenBounds(screen, firstShow: this._lastScreenSize == Point.Zero);
-            Logger.Debug("Browser window shown at {location} on screen {screen}.", this.Location, screen);
+            Logger.Debug("Magitech Browser window shown at {location} on screen {screen}.", this.Location, screen);
 
-            this.EnsureLayout();
             base.OnShown(e);
-            this._session.StartAsync();
+
+            if (ReferenceEquals(this.SelectedTab, this._browserTab)) {
+                this._session.StartAsync();
+            }
         }
 
         private void ApplyScreenBounds(Point screen, bool firstShow) {
@@ -233,19 +143,15 @@ namespace Browser {
         }
 
         protected override void OnHidden(EventArgs e) {
-            // WindowBase2's constructor sets Visible = false, which calls OnHidden before our children exist.
-            if (this._browserView != null) {
-                this._browserView.ReleaseKeyboardCapture();
-            }
-
-            if (this._addressBar != null) {
-                this._addressBar.Focused = false;
+            // WindowBase2's constructor sets Visible = false, which calls OnHidden before our fields exist.
+            if (this._browserPanel != null) {
+                this._browserPanel.ReleaseInputCapture();
             }
 
             base.OnHidden(e);
 
             if (this._session != null && this._settings != null) {
-                Logger.Debug("Browser window hidden.");
+                Logger.Debug("Magitech Browser window hidden.");
                 if (!this._settings.GetKeepBrowserRunning()) {
                     this._session.StopAsync();
                 }
@@ -259,7 +165,7 @@ namespace Browser {
         public void HandleGameClosed() {
             if (this.Visible) {
                 this.Visible = false;
-            } else if (this._browserView != null && this._settings != null && !this._settings.GetKeepBrowserRunning()) {
+            } else if (this._settings != null && !this._settings.GetKeepBrowserRunning()) {
                 this._session?.StopAsync();
             }
         }
@@ -271,85 +177,19 @@ namespace Browser {
                 this.ApplyScreenBounds(screen, firstShow: false);
             }
 
-            this.LayoutChildren();
-            this.UpdateUiState();
+            this.UpdateSubtitle();
             base.UpdateContainer(gameTime);
         }
 
-        private void EnsureLayout() {
-            if (this._layoutInitialized) return;
-            this.LayoutChildren();
-            this._layoutInitialized = true;
-        }
+        private void UpdateSubtitle() {
+            string subtitle;
 
-        private void LayoutChildren() {
-            int width  = Math.Max(1, this.ContentRegion.Width);
-            int height = Math.Max(1, this.ContentRegion.Height);
-
-            const int pad = 2;
-            const int tabHeight = 26;
-            int toolbarY = tabHeight + 4;
-
-            this._tabStrip.Location = new Point(pad, 0);
-            this._tabStrip.Size     = new Point(Math.Max(1, width - pad * 2), tabHeight);
-
-            int x = pad;
-
-            this._backButton.Location = new Point(x, toolbarY + 1);
-            x += this._backButton.Width + 3;
-
-            this._forwardButton.Location = new Point(x, toolbarY + 1);
-            x += this._forwardButton.Width + 3;
-
-            this._reloadButton.Location = new Point(x, toolbarY + 1);
-            x += this._reloadButton.Width + 5;
-
-            int goWidth = this._goButton.Width;
-            int addressWidth = Math.Max(120, width - x - goWidth - 4 - pad);
-
-            this._addressBar.Location = new Point(x, toolbarY);
-            this._addressBar.Size     = new Point(addressWidth, 27);
-
-            this._goButton.Location = new Point(x + addressWidth + 4, toolbarY + 1);
-
-            int viewY = toolbarY + 30;
-            this._browserView.Location = new Point(0, viewY);
-            this._browserView.Size     = new Point(width, Math.Max(64, height - viewY));
-        }
-
-        private void UpdateUiState() {
-            int now = Environment.TickCount;
-
-            if (this._session.Status == BrowserSessionStatus.Running
-                && unchecked(now - this._lastStateRefreshTimestamp) >= StateRefreshIntervalMs) {
-                this._lastStateRefreshTimestamp = now;
-                this._session.RequestStateRefresh();
+            if (ReferenceEquals(this.SelectedTab, this._browserTab)) {
+                subtitle = this.BuildSubtitle(this._session.ActiveTab);
+            } else {
+                subtitle = this.SelectedTab?.Name ?? "Ready";
             }
 
-            BrowserTab active = this._session.ActiveTab;
-
-            this._backButton.Enabled    = active != null && active.CanGoBack;
-            this._forwardButton.Enabled = active != null && active.CanGoForward;
-
-            string reloadText = active != null && active.IsLoading ? "Stop" : "Reload";
-            if (this._reloadButton.Text != reloadText) {
-                this._reloadButton.Text = reloadText;
-            }
-
-            if (!this._addressBar.Focused) {
-                string url = active?.Url;
-                if (string.Equals(url, "about:blank", StringComparison.OrdinalIgnoreCase)) {
-                    url = string.Empty;
-                }
-
-                url = url ?? string.Empty;
-
-                if (!string.Equals(this._addressBar.Text, url, StringComparison.Ordinal)) {
-                    this._addressBar.Text = url;
-                }
-            }
-
-            string subtitle = this.BuildSubtitle(active);
             if (this.Subtitle != subtitle) {
                 this.Subtitle = subtitle;
             }
@@ -392,7 +232,7 @@ namespace Browser {
         }
 
         protected override void DisposeControl() {
-            this._browserView?.ReleaseKeyboardCapture();
+            this._browserPanel?.ReleaseInputCapture();
             base.DisposeControl();
         }
 

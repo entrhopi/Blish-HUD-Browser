@@ -1,0 +1,252 @@
+using System;
+using Blish_HUD;
+using Blish_HUD.Controls;
+using Microsoft.Xna.Framework;
+
+namespace Browser {
+
+    /// <summary>
+    /// The browser tab's content: inner browser tab strip, navigation toolbar, address bar
+    /// and the rendered browser viewport. This is rebuilt whenever the Browser sidebar tab
+    /// is selected, while the underlying <see cref="BrowserSession"/> stays alive.
+    /// </summary>
+    public sealed class BrowserPanel : Container {
+
+        private const int StateRefreshIntervalMs = 350;
+
+        private readonly BrowserSession _session;
+
+        private readonly TabStrip _tabStrip;
+        private readonly StandardButton _backButton;
+        private readonly StandardButton _forwardButton;
+        private readonly StandardButton _reloadButton;
+        private readonly TextBox _addressBar;
+        private readonly StandardButton _goButton;
+        private readonly BrowserView _browserView;
+
+        private int _lastStateRefreshTimestamp;
+
+        public BrowserPanel(BrowserSession session) {
+            this._session = session ?? throw new ArgumentNullException(nameof(session));
+
+            this.Size = new Point(800, 500);
+
+            this._tabStrip = new TabStrip(session) {
+                Parent = this
+            };
+
+            this._backButton = new StandardButton {
+                Text   = "Back",
+                Parent = this,
+                Size   = new Point(48, 26)
+            };
+
+            this._forwardButton = new StandardButton {
+                Text   = "Fwd",
+                Parent = this,
+                Size   = new Point(44, 26)
+            };
+
+            this._reloadButton = new StandardButton {
+                Text   = "Reload",
+                Parent = this,
+                Size   = new Point(62, 26)
+            };
+
+            this._addressBar = new TextBox {
+                Parent          = this,
+                PlaceholderText = "Search or enter address",
+                MaxLength       = 4096
+            };
+
+            this._goButton = new StandardButton {
+                Text   = "Go",
+                Parent = this,
+                Size   = new Point(40, 26)
+            };
+
+            this._browserView = new BrowserView(session) {
+                Parent = this
+            };
+
+            this.WireEvents();
+        }
+
+        private void WireEvents() {
+            this._backButton.Click += (sender, args) => {
+                this._browserView.ReleaseKeyboardCapture();
+                this._session.GoBackAsync();
+            };
+
+            this._forwardButton.Click += (sender, args) => {
+                this._browserView.ReleaseKeyboardCapture();
+                this._session.GoForwardAsync();
+            };
+
+            this._reloadButton.Click += (sender, args) => {
+                this._browserView.ReleaseKeyboardCapture();
+                if (this._session.Status == BrowserSessionStatus.Running) {
+                    this._session.ReloadOrStopAsync();
+                } else {
+                    this._session.StartAsync();
+                }
+            };
+
+            this._goButton.Click += (sender, args) => this.NavigateFromAddressBar();
+
+            this._addressBar.EnterPressed += (sender, args) => this.NavigateFromAddressBar();
+
+            this._addressBar.InputFocusChanged += (sender, args) => {
+                if (args.Value) {
+                    this._browserView.ReleaseKeyboardCapture();
+                }
+            };
+
+            this._tabStrip.TabSelected += (sender, args) => {
+                this._browserView.ReleaseKeyboardCapture();
+                this._session.SelectTabAsync(args.Value);
+            };
+
+            this._tabStrip.TabClosed += (sender, args) => {
+                this._browserView.ReleaseKeyboardCapture();
+                this._session.CloseTabAsync(args.Value);
+            };
+
+            this._tabStrip.NewTabRequested += (sender, args) => this._session.NewTabAsync();
+
+            this._browserView.FocusAddressBarRequested += (sender, args) => this.FocusAddressBar();
+            this._browserView.BackRequested          += (sender, args) => this._session.GoBackAsync();
+            this._browserView.ForwardRequested       += (sender, args) => this._session.GoForwardAsync();
+            this._browserView.ReloadRequested        += (sender, args) => this._session.ReloadOrStopAsync();
+            this._browserView.NewTabRequested        += (sender, args) => this._session.NewTabAsync();
+            this._browserView.CloseTabRequested      += (sender, args) => {
+                BrowserTab active = this._session.ActiveTab;
+                if (active != null) {
+                    this._session.CloseTabAsync(active);
+                }
+            };
+            this._browserView.SwitchTabRequested += (sender, args) => this._session.SelectRelativeTabAsync(args.Value);
+        }
+
+        private void FocusAddressBar() {
+            this._browserView.ReleaseKeyboardCapture();
+            this._addressBar.Focused = true;
+        }
+
+        private void NavigateFromAddressBar() {
+            string text = this._addressBar.Text;
+            this._browserView.ReleaseKeyboardCapture();
+            this._addressBar.Focused = false;
+
+            this._session.NavigateAsync(text);
+            if (this._session.Status != BrowserSessionStatus.Running) {
+                this._session.StartAsync();
+            }
+
+            this._browserView.CaptureKeyboard();
+        }
+
+        /// <summary>
+        /// Releases browser keyboard capture and unfocuses the address bar, e.g. when the
+        /// window is hidden or the Browser sidebar tab is left.
+        /// </summary>
+        public void ReleaseInputCapture() {
+            this._browserView?.ReleaseKeyboardCapture();
+            if (this._addressBar != null) {
+                this._addressBar.Focused = false;
+            }
+        }
+
+        public override void UpdateContainer(GameTime gameTime) {
+            if (this.Parent != null) {
+                Point targetSize = this.Parent.ContentRegion.Size;
+                if (targetSize.X > 0 && targetSize.Y > 0 && this.Size != targetSize) {
+                    this.Size = targetSize;
+                }
+
+                if (this.Location != Point.Zero) {
+                    this.Location = Point.Zero;
+                }
+            }
+
+            this.LayoutChildren();
+            this.UpdateUiState();
+            base.UpdateContainer(gameTime);
+        }
+
+        private void LayoutChildren() {
+            int width  = Math.Max(1, this.Width);
+            int height = Math.Max(1, this.Height);
+
+            const int pad = 2;
+            const int tabHeight = 26;
+            int toolbarY = tabHeight + 4;
+
+            this._tabStrip.Location = new Point(pad, 0);
+            this._tabStrip.Size     = new Point(Math.Max(1, width - pad * 2), tabHeight);
+
+            int x = pad;
+
+            this._backButton.Location = new Point(x, toolbarY + 1);
+            x += this._backButton.Width + 3;
+
+            this._forwardButton.Location = new Point(x, toolbarY + 1);
+            x += this._forwardButton.Width + 3;
+
+            this._reloadButton.Location = new Point(x, toolbarY + 1);
+            x += this._reloadButton.Width + 5;
+
+            int goWidth = this._goButton.Width;
+            int addressWidth = Math.Max(120, width - x - goWidth - 4 - pad);
+
+            this._addressBar.Location = new Point(x, toolbarY);
+            this._addressBar.Size     = new Point(addressWidth, 27);
+
+            this._goButton.Location = new Point(x + addressWidth + 4, toolbarY + 1);
+
+            int viewY = toolbarY + 30;
+            this._browserView.Location = new Point(0, viewY);
+            this._browserView.Size     = new Point(width, Math.Max(64, height - viewY));
+        }
+
+        private void UpdateUiState() {
+            int now = Environment.TickCount;
+
+            if (this._session.Status == BrowserSessionStatus.Running
+                && unchecked(now - this._lastStateRefreshTimestamp) >= StateRefreshIntervalMs) {
+                this._lastStateRefreshTimestamp = now;
+                this._session.RequestStateRefresh();
+            }
+
+            BrowserTab active = this._session.ActiveTab;
+
+            this._backButton.Enabled    = active != null && active.CanGoBack;
+            this._forwardButton.Enabled = active != null && active.CanGoForward;
+
+            string reloadText = active != null && active.IsLoading ? "Stop" : "Reload";
+            if (this._reloadButton.Text != reloadText) {
+                this._reloadButton.Text = reloadText;
+            }
+
+            if (!this._addressBar.Focused) {
+                string url = active?.Url;
+                if (string.Equals(url, "about:blank", StringComparison.OrdinalIgnoreCase)) {
+                    url = string.Empty;
+                }
+
+                url = url ?? string.Empty;
+
+                if (!string.Equals(this._addressBar.Text, url, StringComparison.Ordinal)) {
+                    this._addressBar.Text = url;
+                }
+            }
+        }
+
+        protected override void DisposeControl() {
+            this.ReleaseInputCapture();
+            base.DisposeControl();
+        }
+
+    }
+
+}
