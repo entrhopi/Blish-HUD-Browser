@@ -35,9 +35,16 @@ namespace Browser {
         private Point _lastScreenSize = Point.Zero;
 
         public BrowserWindow(BrowserSettings settings, BrowserSession session, Texture2D emblem, Texture2D tabIcon, SettingCollection moduleSettings)
-            : base(AsyncTexture2D.FromAssetId(155985), WindowRigidRegion, ContentRegionRect, DefaultWindowSize) {
+            : base(AsyncTexture2D.FromAssetId(155976), WindowRigidRegion, ContentRegionRect, DefaultWindowSize) {
             this._settings = settings ?? throw new ArgumentNullException(nameof(settings));
             this._session  = session ?? throw new ArgumentNullException(nameof(session));
+
+            // Clip the background at the left window edge so the painted texture does not peek out
+            // beside the TabbedWindow2 sidebar (WindowBase2 normally pads the scissor by windowRegion.Left).
+            // ClipsBounds must be true for Padding to affect the window scissor; top/right/bottom padding
+            // is kept so the titlebar and outer glow still render normally.
+            this.Padding    = new Thickness(this.Padding.Top, this.Padding.Right, this.Padding.Bottom, 0);
+            this.ClipsBounds = true;
 
             this.Title              = "Magitech Browser";
             this.Subtitle           = "Browser";
