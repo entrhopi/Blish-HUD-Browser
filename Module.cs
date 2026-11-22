@@ -35,6 +35,7 @@ namespace Browser {
         private CornerIcon _cornerIcon;
         private Texture2D _iconTexture;
         private Texture2D _iconHoverTexture;
+        private Texture2D _emblemTexture;
         private Texture2D _tabIconTexture;
         private KeyBinding _boundToggleKeybind;
         private bool _uiCreated;
@@ -80,6 +81,7 @@ namespace Browser {
 
             this._iconTexture      = this.ContentsManager.GetTexture("browser-icon.png");
             this._iconHoverTexture = this.ContentsManager.GetTexture("browser-icon-hover.png", this._iconTexture);
+            this._emblemTexture    = this.ContentsManager.GetTexture("browser-emblem.png", this._iconTexture);
             this._tabIconTexture   = this.ContentsManager.GetTexture("browser-tab-icon.png", this._iconTexture);
 
             string dataDirectory = this.DirectoriesManager.GetFullDirectoryPath("browser");
@@ -90,7 +92,7 @@ namespace Browser {
             string profileDirectory = Path.Combine(dataDirectory, "profile");
             this._session = new BrowserSession(this._settings, profileDirectory);
 
-            this._window = new BrowserWindow(this._settings, this._session, this._iconTexture, this._tabIconTexture, this.SettingsManager.ModuleSettings) {
+            this._window = new BrowserWindow(this._settings, this._session, this._emblemTexture, this._tabIconTexture, this.SettingsManager.ModuleSettings) {
                 Parent = GameService.Graphics.SpriteScreen
             };
 
@@ -173,10 +175,18 @@ namespace Browser {
                 this._session = null;
             }
 
+            if (this._emblemTexture != null
+                && !ReferenceEquals(this._emblemTexture, ContentService.Textures.Error)
+                && !ReferenceEquals(this._emblemTexture, this._iconTexture)
+                && !ReferenceEquals(this._emblemTexture, this._iconHoverTexture)) {
+                this._emblemTexture.Dispose();
+            }
+
             if (this._tabIconTexture != null
                 && !ReferenceEquals(this._tabIconTexture, ContentService.Textures.Error)
                 && !ReferenceEquals(this._tabIconTexture, this._iconTexture)
-                && !ReferenceEquals(this._tabIconTexture, this._iconHoverTexture)) {
+                && !ReferenceEquals(this._tabIconTexture, this._iconHoverTexture)
+                && !ReferenceEquals(this._tabIconTexture, this._emblemTexture)) {
                 this._tabIconTexture.Dispose();
             }
 
@@ -191,6 +201,7 @@ namespace Browser {
             }
 
             this._tabIconTexture   = null;
+            this._emblemTexture    = null;
             this._iconHoverTexture = null;
             this._iconTexture      = null;
             this._uiCreated        = false;
