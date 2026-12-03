@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Management;
 using System.Threading;
 using System.Threading.Tasks;
 using Blish_HUD;
@@ -162,12 +164,7 @@ namespace Browser {
             int height = Volatile.Read(ref this._desiredViewportHeight);
 
             try {
-                Directory.CreateDirectory(this._profileDirectory);
-
-                LaunchOptions options = this.CreateLaunchOptions(executable, width, height);
-                Logger.Info("Launching headless browser '{executable}' with profile '{profile}'.", executable, this._profileDirectory);
-
-                IBrowser browser = await Puppeteer.LaunchAsync(options).ConfigureAwait(false);
+                IBrowser browser = await this.LaunchBrowserAsync(executable, width, height).ConfigureAwait(false);
 
                 if (this._disposed || this._status == BrowserSessionStatus.Stopping) {
                     // The module was unloaded or the window was hidden while the browser was still launching.
@@ -250,7 +247,88 @@ namespace Browser {
             }
         }
 
-        private LaunchOptions CreateLaunchOptions(string executable, int width, int height) {
+        private async Task<IBrowser> LaunchBrowserAsync(string executable, int width, int height) {
+            Directory.CreateDirectory(this._profileDirectory);
+            this.TerminateStaleProfileBrowsers(this._profileDirectory);
+
+            LaunchOptions options = this.CreateLaunchOptions(executable, width, height, this._profileDirectory);
+            Logger.Info("Launching headless browser '{executable}' with profile '{profile}'.", executable, this._profileDirectory);
+
+            try {
+                return await Puppeteer.LaunchAsync(options).ConfigureAwait(false);
+            } catch (Exception ex) {
+                Logger.Warn(ex, "Launching the browser with the persistent profile failed; retrying with a fresh recovery profile.");
+                this.TerminateStaleProfileBrowsers(this._profileDirectory);
+
+                string profileParent = Path.GetDirectoryName(this._profileDirectory) ?? this._profileDirectory;
+                string recoveryProfile = Path.Combine(profileParent, "profile-recovery-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
+                Directory.CreateDirectory(recoveryProfile);
+
+                Logger.Info("Retrying headless browser launch with recovery profile '{profile}'.", recoveryProfile);
+                return await Puppeteer.LaunchAsync(this.CreateLaunchOptions(executable, width, height, recoveryProfile)).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
+        /// A previous Blish HUD session can be killed before it closes its headless browser
+        /// (debugger stop, crash, etc.), leaving an Edge/Chrome process holding the profile lock.
+        /// A new launch with the same user-data-dir then exits immediately, which Puppeteer reports
+        /// as "Failed to launch browser!". Terminate only headless/remote-debugging processes that
+        /// use our profile directory so the persistent profile can be opened again.
+        /// </summary>
+        private void TerminateStaleProfileBrowsers(string profileDirectory) {
+            try {
+                string normalizedProfile = Path.GetFullPath(profileDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                const string query = "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'msedge.exe' OR Name = 'chrome.exe' OR Name = 'brave.exe' OR Name = 'chromium.exe'";
+
+                using (var searcher = new ManagementObjectSearcher(query))
+                using (ManagementObjectCollection results = searcher.Get()) {
+                    foreach (ManagementBaseObject item in results) {
+                        string commandLine = item["CommandLine"] as string;
+                        if (string.IsNullOrEmpty(commandLine)) continue;
+                        if (commandLine.IndexOf(normalizedProfile, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        if (commandLine.IndexOf("--headless", StringComparison.OrdinalIgnoreCase) < 0
+                            && commandLine.IndexOf("--remote-debugging-port", StringComparison.OrdinalIgnoreCase) < 0) {
+                            continue;
+                        }
+
+                        object pidValue = item["ProcessId"];
+                        if (pidValue == null) continue;
+
+                        int processId;
+                        try {
+                            processId = Convert.ToInt32(pidValue);
+                        } catch {
+                            continue;
+                        }
+
+                        if (processId == Process.GetCurrentProcess().Id) continue;
+
+                        try {
+                            using (Process staleProcess = Process.GetProcessById(processId)) {
+                                Logger.Info("Stopping stale headless browser process {pid} using profile '{profile}'.", processId, profileDirectory);
+                                staleProcess.Kill();
+                                staleProcess.WaitForExit(2000);
+                            }
+                        } catch (ArgumentException) {
+                            // Already exited.
+                        } catch (InvalidOperationException) {
+                            // Already exited.
+                        } catch (Exception ex) {
+                            Logger.Debug(ex, "Could not stop stale browser process {pid}.", processId);
+                        }
+                    }
+                }
+
+                // Give the OS a moment to release the profile lock files.
+                Thread.Sleep(200);
+            } catch (Exception ex) {
+                // WMI can be unavailable under Wine/Proton; the recovery-profile retry still applies.
+                Logger.Debug(ex, "Checking for stale browser processes failed.");
+            }
+        }
+
+        private LaunchOptions CreateLaunchOptions(string executable, int width, int height, string profileDirectory) {
             var args = new List<string> {
                 "--no-first-run",
                 "--no-default-browser-check",
@@ -274,7 +352,7 @@ namespace Browser {
             return new LaunchOptions {
                 Headless         = true,
                 ExecutablePath   = executable,
-                UserDataDir      = this._profileDirectory,
+                UserDataDir      = profileDirectory,
                 DefaultViewport  = CreateViewportOptions(width, height),
                 Args             = args.ToArray(),
                 Timeout          = 30000
