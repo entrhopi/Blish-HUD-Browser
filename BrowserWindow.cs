@@ -19,8 +19,9 @@ namespace Browser {
         private static readonly Rectangle WindowRigidRegion = new Rectangle(40, 26, 913, 691);
         // WindowBase2 maps this to local content offsets (50, 46): 1px clear of the selected
         // sidebar-tab overhang (which ends at x=49) and just below the titlebar fade, keeping
-        // top padding <= left padding.
-        private static readonly Rectangle ContentRegionRect  = new Rectangle(90, 17, 811, 605);
+        // top padding <= left padding. The right/bottom margins (32/32) leave the painted
+        // background frame and resize corner visible while maximizing usable content space.
+        private static readonly Rectangle ContentRegionRect  = new Rectangle(90, 17, 831, 668);
         private static readonly Point DefaultWindowSize      = new Point(1180, 800);
 
         private const int MinWindowWidth  = 760;
