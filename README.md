@@ -104,7 +104,8 @@ browsing data.
   sidebar tab.
 - **Escape** releases keyboard focus (and closes the window if the page is not
   focused).
-- **Ctrl+L** focuses the address bar, **Enter** navigates, **F5 / Ctrl+R**
+- **Ctrl+L** focuses and selects the address bar (clicking the unfocused address
+  bar also selects all of its text), **Enter** navigates, **F5 / Ctrl+R**
   reloads, **Alt+Left / Alt+Right** go back/forward, **Ctrl+T** opens a new tab,
   **Ctrl+W** closes the active tab, **Ctrl+Tab / Ctrl+Shift+Tab** switch tabs.
 - **Back / Fwd / Reload** buttons work as expected; while a page is loading the

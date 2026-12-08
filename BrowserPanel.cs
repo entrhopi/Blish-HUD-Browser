@@ -99,6 +99,7 @@ namespace Browser {
             this._addressBar.InputFocusChanged += (sender, args) => {
                 if (args.Value) {
                     this._browserView.ReleaseKeyboardCapture();
+                    this.SelectAllAddressBarText();
                 }
             };
 
@@ -131,6 +132,14 @@ namespace Browser {
         private void FocusAddressBar() {
             this._browserView.ReleaseKeyboardCapture();
             this._addressBar.Focused = true;
+            this.SelectAllAddressBarText();
+        }
+
+        private void SelectAllAddressBarText() {
+            if (this._addressBar == null) return;
+
+            this._addressBar.SelectionStart = 0;
+            this._addressBar.SelectionEnd   = this._addressBar.Length;
         }
 
         private void NavigateFromAddressBar() {
