@@ -16,6 +16,7 @@ benefits from the security updates of the installed browser.
 - Tabbed Guild Wars 2-style window with a sidebar for **Browser**, **Favorites** (placeholder for bookmarks) and **Settings**
 - Browser tab with its own page tabs, back/forward, reload/stop, address/search bar
 - Full JavaScript/CSS rendering using the installed Edge or Chrome
+- Web page audio through the default Windows output device
 - Mouse, wheel, keyboard and text input forwarding
 - Persistent, isolated browser profile (cookies/login survive restarts, separate
   from your normal browser profile)
@@ -134,8 +135,8 @@ the module automatically passes `--no-sandbox` and `--disable-gpu`.
 
 ## Limitations
 
-- Audio from web pages is muted (`--mute-audio`); Blish HUD has no web audio
-  output pipeline.
+- Page audio is routed to the default Windows output device and is independent of
+  Blish HUD's audio volume settings.
 - Native browser dialogs (alert/confirm/prompt) are auto-handled: alerts and
   leave-page prompts are accepted, confirm/prompt dialogs are dismissed.
 - Downloads are not surfaced in the UI.

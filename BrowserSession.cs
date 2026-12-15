@@ -338,7 +338,6 @@ namespace Browser {
                 "--disable-session-crashed-bubble",
                 "--hide-crash-restore-bubble",
                 "--disable-features=Translate,TranslateUI",
-                "--mute-audio",
                 "--password-store=basic"
             };
 
@@ -350,12 +349,15 @@ namespace Browser {
             }
 
             return new LaunchOptions {
-                Headless         = true,
-                ExecutablePath   = executable,
-                UserDataDir      = profileDirectory,
-                DefaultViewport  = CreateViewportOptions(width, height),
-                Args             = args.ToArray(),
-                Timeout          = 30000
+                Headless           = true,
+                ExecutablePath     = executable,
+                UserDataDir        = profileDirectory,
+                DefaultViewport    = CreateViewportOptions(width, height),
+                Args               = args.ToArray(),
+                // Puppeteer adds --mute-audio for headless launches; exclude it so page audio
+                // is routed to the default output device like a normal browser.
+                IgnoredDefaultArgs = new[] { "--mute-audio" },
+                Timeout            = 30000
             };
         }
 
