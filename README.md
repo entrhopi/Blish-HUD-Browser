@@ -117,7 +117,8 @@ all settings on that tab to their defaults; saved favorites are kept.
 - **Favorites** lists saved pages. Clicking a favorite opens it in a new browser
   tab; use the **X** button on a card to delete it.
 - **Favorite** on the browser toolbar saves the active page to Favorites. When
-  the active page is already saved, the button reads **In Favorites**.
+  the active page is already saved, the button reads **In Favorites**. Adding a
+  page shows a brief **Added to Favorites** confirmation in the browser view.
 - **Escape** releases keyboard focus (and closes the window if the page is not
   focused).
 - **Ctrl+L** focuses and selects the address bar (clicking the unfocused address

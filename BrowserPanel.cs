@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Blish_HUD;
 using Blish_HUD.Controls;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace Browser {
 
@@ -14,6 +15,7 @@ namespace Browser {
     public sealed class BrowserPanel : Container {
 
         private const int StateRefreshIntervalMs = 350;
+        private const int FavoriteFeedbackDurationMs = 2500;
 
         private readonly BrowserSettings _settings;
         private readonly BrowserSession _session;
@@ -29,6 +31,8 @@ namespace Browser {
         private readonly BrowserView _browserView;
 
         private int _lastStateRefreshTimestamp;
+        private long _favoriteFeedbackStartUtcTicks;
+        private bool _showFavoriteFeedback;
 
         public BrowserPanel(BrowserSession session, BrowserSettings settings) {
             this._session  = session ?? throw new ArgumentNullException(nameof(session));
@@ -122,6 +126,9 @@ namespace Browser {
                 }
 
                 this.UpdateFavoriteButton(active);
+
+                this._favoriteFeedbackStartUtcTicks = DateTime.UtcNow.Ticks;
+                this._showFavoriteFeedback         = true;
             };
 
             this._addressBar.EnterPressed += (sender, args) => this.NavigateFromAddressBar();
@@ -214,7 +221,52 @@ namespace Browser {
 
             this.LayoutChildren();
             this.UpdateUiState();
+
+            if (this._showFavoriteFeedback) {
+                double elapsedMs = (DateTime.UtcNow.Ticks - this._favoriteFeedbackStartUtcTicks) / (double)TimeSpan.TicksPerMillisecond;
+                if (elapsedMs >= FavoriteFeedbackDurationMs) {
+                    this._showFavoriteFeedback = false;
+                }
+            }
+
             base.UpdateContainer(gameTime);
+        }
+
+        public override void PaintAfterChildren(SpriteBatch spriteBatch, Rectangle bounds) {
+            if (!this._showFavoriteFeedback) return;
+
+            const string message = "Added to Favorites";
+            int textWidth = (int)Math.Ceiling(Content.DefaultFont14.MeasureString(message).Width);
+            int boxWidth  = textWidth + 30;
+            int boxHeight = 28;
+            var box = new Rectangle(Math.Max(8, bounds.Width - boxWidth - 12), 68, boxWidth, boxHeight);
+
+            double elapsedMs = (DateTime.UtcNow.Ticks - this._favoriteFeedbackStartUtcTicks) / (double)TimeSpan.TicksPerMillisecond;
+            float alpha = elapsedMs > FavoriteFeedbackDurationMs - 400
+                ? (float)Math.Max(0.0, (FavoriteFeedbackDurationMs - elapsedMs) / 400.0)
+                : 1f;
+
+            Color background = Color.FromNonPremultiplied(26, 42, 32, 238) * alpha;
+            Color border     = Color.FromNonPremultiplied(120, 220, 150, 220) * alpha;
+            Color accent     = Color.FromNonPremultiplied(110, 220, 140, 255) * alpha;
+            Color textColor  = Color.FromNonPremultiplied(240, 255, 242, 255) * alpha;
+
+            spriteBatch.DrawOnCtrl(this, ContentService.Textures.Pixel, box, background);
+            spriteBatch.DrawOnCtrl(this, ContentService.Textures.Pixel, new Rectangle(box.Left, box.Top, box.Width, 1), border);
+            spriteBatch.DrawOnCtrl(this, ContentService.Textures.Pixel, new Rectangle(box.Left, box.Bottom - 1, box.Width, 1), border);
+            spriteBatch.DrawOnCtrl(this, ContentService.Textures.Pixel, new Rectangle(box.Right - 1, box.Top, 1, box.Height), border);
+            spriteBatch.DrawOnCtrl(this, ContentService.Textures.Pixel, new Rectangle(box.Left, box.Top, 3, box.Height), accent);
+
+            spriteBatch.DrawStringOnCtrl(this,
+                                         message,
+                                         Content.DefaultFont14,
+                                         new Rectangle(box.Left + 12, box.Top, box.Width - 18, box.Height),
+                                         textColor,
+                                         false,
+                                         false,
+                                         1,
+                                         HorizontalAlignment.Left,
+                                         VerticalAlignment.Middle);
         }
 
         private void LayoutChildren() {
