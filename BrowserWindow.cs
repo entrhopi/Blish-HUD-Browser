@@ -68,7 +68,7 @@ namespace Browser {
                                        "Browser");
 
             this._favoritesTab = new Tab(AsyncTexture2D.FromAssetId(156627),
-                                         () => new FavoritesTabView(),
+                                         () => new FavoritesTabView(this.OpenFavorite),
                                          "Favorites");
 
             this._settingsTab = new Tab(AsyncTexture2D.FromAssetId(155052),
@@ -82,6 +82,13 @@ namespace Browser {
 
         private void OnBrowserPanelChanged(BrowserPanel panel) {
             this._browserPanel = panel;
+        }
+
+        private void OpenFavorite(string url) {
+            // Start/navigate before switching tabs so a fresh session opens the favorite
+            // directly instead of briefly loading the start page first.
+            this._session.OpenUrlAsync(url);
+            this.SelectedTab = this._browserTab;
         }
 
         /// <summary>

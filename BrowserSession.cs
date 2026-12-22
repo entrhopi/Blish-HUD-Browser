@@ -810,16 +810,48 @@ namespace Browser {
 
             this._lastUrl = url;
 
-            return this.Enqueue(async () => {
-                if (this._browser == null) return;
+            return this.Enqueue(() => this.NavigateActiveTabToUrlAsync(url));
+        }
 
-                BrowserTab tab = this._activeTab;
-                if (tab == null || tab.IsClosed) {
-                    await this.CreateTabCoreAsync(url, select: true).ConfigureAwait(false);
-                } else {
-                    await this.NavigateTabCoreAsync(tab, url).ConfigureAwait(false);
+        /// <summary>
+        /// Opens a URL from outside the browser page (e.g. a favorite). Starts the browser
+        /// session if needed and navigates the active tab once it is ready.
+        /// </summary>
+        public Task OpenUrlAsync(string input) {
+            string url = this.NormalizeAddress(input);
+            if (url == null) return Task.CompletedTask;
+
+            this._lastUrl = url;
+
+            if (this._status == BrowserSessionStatus.Running) {
+                return this.Enqueue(() => this.NavigateActiveTabToUrlAsync(url));
+            }
+
+            return this.StartAsync().ContinueWith(startTask => {
+                if (startTask.Status != TaskStatus.RanToCompletion || this._status != BrowserSessionStatus.Running) {
+                    return Task.CompletedTask;
                 }
-            });
+
+                BrowserTab active = this._activeTab;
+                if (active != null
+                    && !active.IsClosed
+                    && string.Equals(active.Url, url, StringComparison.OrdinalIgnoreCase)) {
+                    return Task.CompletedTask;
+                }
+
+                return this.Enqueue(() => this.NavigateActiveTabToUrlAsync(url));
+            }, TaskScheduler.Default).Unwrap();
+        }
+
+        private async Task NavigateActiveTabToUrlAsync(string url) {
+            if (this._browser == null) return;
+
+            BrowserTab tab = this._activeTab;
+            if (tab == null || tab.IsClosed) {
+                await this.CreateTabCoreAsync(url, select: true).ConfigureAwait(false);
+            } else {
+                await this.NavigateTabCoreAsync(tab, url).ConfigureAwait(false);
+            }
         }
 
         private async Task NavigateTabCoreAsync(BrowserTab tab, string url) {
