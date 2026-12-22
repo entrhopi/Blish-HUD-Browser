@@ -1,6 +1,10 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using Blish_HUD.Input;
 using Blish_HUD.Settings;
 using Microsoft.Xna.Framework.Input;
+using Newtonsoft.Json;
 
 namespace Browser {
 
@@ -16,9 +20,16 @@ namespace Browser {
         public const string FrameQualityKey = "FrameQuality";
         public const string MaxFrameRateKey = "MaxFrameRate";
         public const string KeepRunningKey = "KeepBrowserRunning";
+        public const string FavoritesKey = "Favorites";
 
         public const string DefaultStartPage = "https://duckduckgo.com/";
         public const string DefaultSearchUrl = "https://html.duckduckgo.com/html/?q={0}";
+
+        private static readonly FavoriteItem[] DefaultFavorites = {
+            new FavoriteItem("Guild Wars 2",      "https://www.guildwars2.com/"),
+            new FavoriteItem("Guild Wars 2 Wiki", "https://wiki.guildwars2.com/"),
+            new FavoriteItem("Blish HUD",         "https://blishhud.com/")
+        };
 
         public SettingEntry<string> StartPage { get; set; }
         public SettingEntry<string> SearchUrl { get; set; }
@@ -27,6 +38,7 @@ namespace Browser {
         public SettingEntry<int> FrameQuality { get; set; }
         public SettingEntry<int> MaxFrameRate { get; set; }
         public SettingEntry<bool> KeepBrowserRunning { get; set; }
+        public SettingEntry<string> Favorites { get; set; }
 
         public static BrowserSettings Define(SettingCollection settings) {
             var result = new BrowserSettings {
@@ -76,7 +88,72 @@ namespace Browser {
                 () => "Keep browser running when window is closed",
                 () => "When enabled, the headless browser stays alive while the window is hidden so reopening is instant. Uses more memory.");
 
+            result.Favorites = settings.DefineSetting(
+                FavoritesKey,
+                JsonConvert.SerializeObject(DefaultFavorites),
+                () => "Favorites",
+                () => "Saved pages shown in the Favorites sidebar tab.");
+
             return result;
+        }
+
+        public List<FavoriteItem> GetFavorites() {
+            string raw = this.Favorites?.Value;
+            if (string.IsNullOrWhiteSpace(raw)) {
+                return CreateDefaultFavorites();
+            }
+
+            try {
+                List<FavoriteItem> parsed = JsonConvert.DeserializeObject<List<FavoriteItem>>(raw);
+                if (parsed == null) {
+                    return CreateDefaultFavorites();
+                }
+
+                var result = new List<FavoriteItem>();
+                foreach (FavoriteItem item in parsed) {
+                    if (item == null) continue;
+
+                    string url = item.Url?.Trim();
+                    if (string.IsNullOrWhiteSpace(url)) continue;
+
+                    string title = item.Title?.Trim();
+                    if (string.IsNullOrWhiteSpace(title)) {
+                        title = url;
+                    }
+
+                    result.Add(new FavoriteItem(title, url));
+                }
+
+                return result;
+            } catch (JsonException) {
+                return CreateDefaultFavorites();
+            }
+        }
+
+        public void SetFavorites(IEnumerable<FavoriteItem> favorites) {
+            List<FavoriteItem> items = new List<FavoriteItem>();
+
+            if (favorites != null) {
+                foreach (FavoriteItem favorite in favorites) {
+                    if (favorite == null) continue;
+
+                    string url = favorite.Url?.Trim();
+                    if (string.IsNullOrWhiteSpace(url)) continue;
+
+                    string title = favorite.Title?.Trim();
+                    if (string.IsNullOrWhiteSpace(title)) {
+                        title = url;
+                    }
+
+                    items.Add(new FavoriteItem(title, url));
+                }
+            }
+
+            this.Favorites.Value = JsonConvert.SerializeObject(items);
+        }
+
+        private static List<FavoriteItem> CreateDefaultFavorites() {
+            return DefaultFavorites.Select(f => new FavoriteItem(f.Title, f.Url)).ToList();
         }
 
         public string GetStartPage() {

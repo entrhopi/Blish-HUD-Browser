@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Blish_HUD;
 using Blish_HUD.Controls;
 using Microsoft.Xna.Framework;
@@ -14,7 +15,9 @@ namespace Browser {
 
         private const int StateRefreshIntervalMs = 350;
 
+        private readonly BrowserSettings _settings;
         private readonly BrowserSession _session;
+        private readonly HashSet<string> _favoriteUrlKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private readonly TabStrip _tabStrip;
         private readonly StandardButton _backButton;
@@ -22,12 +25,21 @@ namespace Browser {
         private readonly StandardButton _reloadButton;
         private readonly TextBox _addressBar;
         private readonly StandardButton _goButton;
+        private readonly StandardButton _favoriteButton;
         private readonly BrowserView _browserView;
 
         private int _lastStateRefreshTimestamp;
 
-        public BrowserPanel(BrowserSession session) {
-            this._session = session ?? throw new ArgumentNullException(nameof(session));
+        public BrowserPanel(BrowserSession session, BrowserSettings settings) {
+            this._session  = session ?? throw new ArgumentNullException(nameof(session));
+            this._settings = settings ?? throw new ArgumentNullException(nameof(settings));
+
+            foreach (FavoriteItem favorite in settings.GetFavorites()) {
+                string key = FavoritesHelper.GetUrlKey(favorite.Url);
+                if (key.Length > 0) {
+                    this._favoriteUrlKeys.Add(key);
+                }
+            }
 
             this.Size = new Point(800, 500);
 
@@ -65,6 +77,12 @@ namespace Browser {
                 Size   = new Point(40, 26)
             };
 
+            this._favoriteButton = new StandardButton {
+                Text   = "Favorite",
+                Parent = this,
+                Size   = new Point(88, 26)
+            };
+
             this._browserView = new BrowserView(session) {
                 Parent = this
             };
@@ -93,6 +111,18 @@ namespace Browser {
             };
 
             this._goButton.Click += (sender, args) => this.NavigateFromAddressBar();
+
+            this._favoriteButton.Click += (sender, args) => {
+                BrowserTab active = this._session.ActiveTab;
+                if (!FavoritesHelper.AddCurrentPage(this._settings, active)) return;
+
+                string key = FavoritesHelper.GetUrlKey(FavoritesHelper.GetPageUrl(active));
+                if (key.Length > 0) {
+                    this._favoriteUrlKeys.Add(key);
+                }
+
+                this.UpdateFavoriteButton(active);
+            };
 
             this._addressBar.EnterPressed += (sender, args) => this.NavigateFromAddressBar();
 
@@ -205,13 +235,15 @@ namespace Browser {
             this._reloadButton.Location = new Point(x, toolbarY + 1);
             x += this._reloadButton.Width + 5;
 
-            int goWidth = this._goButton.Width;
-            int addressWidth = Math.Max(120, width - x - goWidth - 4 - pad);
+            int goWidth       = this._goButton.Width;
+            int favoriteWidth = this._favoriteButton.Width;
+            int addressWidth  = Math.Max(120, width - x - goWidth - 4 - favoriteWidth - 4 - pad);
 
             this._addressBar.Location = new Point(x, toolbarY);
             this._addressBar.Size     = new Point(addressWidth, 27);
 
-            this._goButton.Location = new Point(x + addressWidth + 4, toolbarY + 1);
+            this._goButton.Location       = new Point(x + addressWidth + 4, toolbarY + 1);
+            this._favoriteButton.Location = new Point(this._goButton.Right + 4, toolbarY + 1);
 
             int viewY = toolbarY + 30;
             this._browserView.Location = new Point(0, viewY);
@@ -237,6 +269,8 @@ namespace Browser {
                 this._reloadButton.Text = reloadText;
             }
 
+            this.UpdateFavoriteButton(active);
+
             if (!this._addressBar.Focused) {
                 string url = active?.Url;
                 if (string.Equals(url, "about:blank", StringComparison.OrdinalIgnoreCase)) {
@@ -248,6 +282,23 @@ namespace Browser {
                 if (!string.Equals(this._addressBar.Text, url, StringComparison.Ordinal)) {
                     this._addressBar.Text = url;
                 }
+            }
+        }
+
+        private void UpdateFavoriteButton(BrowserTab active) {
+            string url = FavoritesHelper.GetPageUrl(active);
+            bool hasPage = !string.IsNullOrEmpty(url);
+            bool exists  = hasPage && this._favoriteUrlKeys.Contains(FavoritesHelper.GetUrlKey(url));
+
+            this._favoriteButton.Enabled = hasPage && !exists;
+            this._favoriteButton.Text    = exists ? "In Favorites" : "Favorite";
+
+            if (!hasPage) {
+                this._favoriteButton.BasicTooltipText = "Open a page first.";
+            } else if (exists) {
+                this._favoriteButton.BasicTooltipText = "This page is already in your favorites.";
+            } else {
+                this._favoriteButton.BasicTooltipText = "Add this page to Favorites";
             }
         }
 

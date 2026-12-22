@@ -13,7 +13,7 @@ benefits from the security updates of the installed browser.
 
 ## Features
 
-- Tabbed Guild Wars 2-style window with a sidebar for **Browser**, **Favorites** (default shortcuts to Guild Wars 2, the Guild Wars 2 Wiki and Blish HUD) and **Settings**
+- Tabbed Guild Wars 2-style window with a sidebar for **Browser** (page tabs, navigation toolbar, address bar, **Favorite**), **Favorites** (saved pages; defaults are Guild Wars 2, the Guild Wars 2 Wiki and Blish HUD) and **Settings**
 - Browser tab with its own page tabs, back/forward, reload/stop, address/search bar
 - Full JavaScript/CSS rendering using the installed Edge or Chrome
 - Web page audio through the default Windows output device
@@ -106,8 +106,10 @@ button that opens that tab directly.
   game while focused.
 - **Sidebar tabs** switch between the browser, Favorites and the module Settings.
   The browser session keeps running while you visit another sidebar tab.
-- **Favorites** lists shortcut cards for Guild Wars 2, the Guild Wars 2 Wiki and
-  Blish HUD. Clicking one switches to the Browser tab and opens that page.
+- **Favorites** lists saved pages. Clicking a favorite opens it in a new browser
+  tab; use the **X** button on a card to delete it.
+- **Favorite** on the browser toolbar saves the active page to Favorites. When
+  the active page is already saved, the button reads **In Favorites**.
 - **Escape** releases keyboard focus (and closes the window if the page is not
   focused).
 - **Ctrl+L** focuses and selects the address bar (clicking the unfocused address

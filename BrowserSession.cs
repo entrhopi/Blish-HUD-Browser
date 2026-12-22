@@ -814,17 +814,17 @@ namespace Browser {
         }
 
         /// <summary>
-        /// Opens a URL from outside the browser page (e.g. a favorite). Starts the browser
-        /// session if needed and navigates the active tab once it is ready.
+        /// Opens a URL in a new tab (e.g. a favorite). Starts the browser session if needed;
+        /// a freshly started session opens the URL as its first tab.
         /// </summary>
-        public Task OpenUrlAsync(string input) {
+        public Task OpenUrlInNewTabAsync(string input) {
             string url = this.NormalizeAddress(input);
             if (url == null) return Task.CompletedTask;
 
             this._lastUrl = url;
 
             if (this._status == BrowserSessionStatus.Running) {
-                return this.Enqueue(() => this.NavigateActiveTabToUrlAsync(url));
+                return this.Enqueue(() => this.OpenUrlInNewTabCoreAsync(url));
             }
 
             return this.StartAsync().ContinueWith(startTask => {
@@ -839,8 +839,19 @@ namespace Browser {
                     return Task.CompletedTask;
                 }
 
-                return this.Enqueue(() => this.NavigateActiveTabToUrlAsync(url));
+                return this.Enqueue(() => this.OpenUrlInNewTabCoreAsync(url));
             }, TaskScheduler.Default).Unwrap();
+        }
+
+        private async Task OpenUrlInNewTabCoreAsync(string url) {
+            if (this._browser == null) return;
+
+            if (this.TabCount >= MaxTabs) {
+                Logger.Info("Maximum tab count ({count}) reached.", MaxTabs);
+                return;
+            }
+
+            await this.CreateTabCoreAsync(url, select: true).ConfigureAwait(false);
         }
 
         private async Task NavigateActiveTabToUrlAsync(string url) {
@@ -950,16 +961,7 @@ namespace Browser {
                 return this.StartAsync();
             }
 
-            return this.Enqueue(async () => {
-                if (this._browser == null) return;
-
-                if (this.TabCount >= MaxTabs) {
-                    Logger.Info("Maximum tab count ({count}) reached.", MaxTabs);
-                    return;
-                }
-
-                await this.CreateTabCoreAsync(this._settings.GetStartPage(), select: true).ConfigureAwait(false);
-            });
+            return this.Enqueue(() => this.OpenUrlInNewTabCoreAsync(this._settings.GetStartPage()));
         }
 
         public Task SelectTabAsync(BrowserTab tab) {
