@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Blish_HUD;
 using Blish_HUD.Controls;
+using Blish_HUD.Graphics.UI;
 using Blish_HUD.Input;
 using Blish_HUD.Modules;
 using Blish_HUD.Modules.Managers;
@@ -51,6 +52,14 @@ namespace Browser {
             this.BindToggleKeybind(this._settings.ToggleWindowKeybind.Value);
         }
 
+        /// <summary>
+        /// Replaces Blish HUD's default settings list on the module settings page with a
+        /// button that opens the Settings tab inside the Magitech Browser window.
+        /// </summary>
+        public override IView GetSettingsView() {
+            return new ModuleSettingsView(this.OpenSettingsTab);
+        }
+
         protected override void Initialize() {
             // UI and browser resources are created on the game thread in OnModuleLoaded.
         }
@@ -92,7 +101,7 @@ namespace Browser {
             string profileDirectory = Path.Combine(dataDirectory, "profile");
             this._session = new BrowserSession(this._settings, profileDirectory);
 
-            this._window = new BrowserWindow(this._settings, this._session, this._emblemTexture, this._tabIconTexture, this.SettingsManager.ModuleSettings) {
+            this._window = new BrowserWindow(this._settings, this._session, this._emblemTexture, this._tabIconTexture) {
                 Parent = GameService.Graphics.SpriteScreen
             };
 
@@ -116,6 +125,10 @@ namespace Browser {
         public void ToggleWindow() {
             Logger.Debug("Toggle Magitech Browser window requested (currently visible: {visible}).", this._window?.Visible);
             this._window?.ToggleWindow();
+        }
+
+        public void OpenSettingsTab() {
+            this._window?.ShowSettingsTab();
         }
 
         private void OnToggleKeybindSettingChanged(object sender, ValueChangedEventArgs<KeyBinding> e) {

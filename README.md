@@ -21,7 +21,7 @@ benefits from the security updates of the installed browser.
 - Persistent, isolated browser profile (cookies/login survive restarts, separate
   from your normal browser profile)
 - Automatic browser detection (Edge, Chrome, Brave, Chromium; Windows and common
-  Wine/Proton paths) plus an optional manual path override in module settings
+  Wine/Proton paths) plus an optional manual path override in the module's Settings tab
 - Corner icon and configurable hotkey (default `Ctrl+Shift+O`) to toggle the window
 - Pauses the browser when the window is closed to keep memory usage low
 
@@ -85,6 +85,10 @@ browsing data.
 
 ## Settings
 
+All settings live in the **Settings** sidebar tab of the Magitech Browser window.
+Blish HUD's built-in module settings page shows an **Open Magitech Browser Settings**
+button that opens that tab directly.
+
 | Setting | Default | Description |
 | --- | --- | --- |
 | Start page | `https://duckduckgo.com/` | Page opened when a new tab starts |
@@ -117,14 +121,14 @@ browsing data.
 Blish HUD runs on Linux through Wine/Proton. The module looks for browsers in
 common Windows locations and in `Z:\usr\bin`, `Z:\snap\bin`, etc. Installing
 Edge or Chrome inside the Wine prefix, or setting the browser path explicitly in
-the module settings, is the most reliable setup. If you are running under Wine,
+the module's Settings tab, is the most reliable setup. If you are running under Wine,
 the module automatically passes `--no-sandbox` and `--disable-gpu`.
 
 ## Troubleshooting
 
 - **"Magitech Browser unavailable" in the window** – the module could not find Edge or
-  Chrome. Install one of them, or set **Browser executable path** in the module
-  settings to the full path of the browser executable, then click **Reload**.
+  Chrome. Install one of them, or set **Browser executable path** in the module's
+  Settings tab to the full path of the browser executable, then click **Reload**.
 - **A site shows a bot challenge or broken layout** – make sure Edge/Chrome is
   up to date. The module strips the `HeadlessChrome` token from the user agent so
   sites see a normal desktop browser, but some sites still block automation.

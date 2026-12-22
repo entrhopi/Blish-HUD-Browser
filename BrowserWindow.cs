@@ -2,7 +2,6 @@ using System;
 using Blish_HUD;
 using Blish_HUD.Content;
 using Blish_HUD.Controls;
-using Blish_HUD.Settings;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -37,7 +36,7 @@ namespace Browser {
         private Point _initialLocation;
         private Point _lastScreenSize = Point.Zero;
 
-        public BrowserWindow(BrowserSettings settings, BrowserSession session, Texture2D emblem, Texture2D tabIcon, SettingCollection moduleSettings)
+        public BrowserWindow(BrowserSettings settings, BrowserSession session, Texture2D emblem, Texture2D tabIcon)
             : base(AsyncTexture2D.FromAssetId(155976), WindowRigidRegion, ContentRegionRect, DefaultWindowSize) {
             this._settings = settings ?? throw new ArgumentNullException(nameof(settings));
             this._session  = session ?? throw new ArgumentNullException(nameof(session));
@@ -73,7 +72,7 @@ namespace Browser {
                                          "Favorites");
 
             this._settingsTab = new Tab(AsyncTexture2D.FromAssetId(155052),
-                                        () => new SettingsTabView(moduleSettings),
+                                        () => new SettingsTabView(this._settings),
                                         "Settings");
 
             this.Tabs.Add(this._browserTab);
@@ -83,6 +82,19 @@ namespace Browser {
 
         private void OnBrowserPanelChanged(BrowserPanel panel) {
             this._browserPanel = panel;
+        }
+
+        /// <summary>
+        /// Shows the window and switches it to the Settings sidebar tab.
+        /// </summary>
+        public void ShowSettingsTab() {
+            this.SelectedTab = this._settingsTab;
+
+            if (!this.Visible) {
+                this.Show();
+            } else {
+                this.BringWindowToFront();
+            }
         }
 
         protected override void OnTabChanged(ValueChangedEventArgs<Tab> e) {
