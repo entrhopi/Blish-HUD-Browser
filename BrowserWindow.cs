@@ -29,6 +29,7 @@ namespace Browser {
         private readonly BrowserSettings _settings;
         private readonly BrowserSession _session;
         private readonly Texture2D _emblemTexture;
+        private readonly bool _isElevated;
         private Texture2D _emblemPlaceholder;
         private readonly Tab _browserTab;
         private readonly Tab _favoritesTab;
@@ -42,6 +43,7 @@ namespace Browser {
             : base(AsyncTexture2D.FromAssetId(155976), WindowRigidRegion, ContentRegionRect, DefaultWindowSize) {
             this._settings = settings ?? throw new ArgumentNullException(nameof(settings));
             this._session  = session ?? throw new ArgumentNullException(nameof(session));
+            this._isElevated = AdminPrivileges.IsElevated;
 
             // Clip the background at the left window edge so the painted texture does not peek out
             // beside the TabbedWindow2 sidebar (WindowBase2 normally pads the scissor by windowRegion.Left).
@@ -123,6 +125,21 @@ namespace Browser {
             spriteBatch.End();
 
             graphicsDevice.ScissorRectangle = savedScissor;
+        }
+
+        public int ContentTopInset => this._isElevated ? AdminWarningBanner.BannerHeight : 0;
+
+        public override void PaintAfterChildren(SpriteBatch spriteBatch, Rectangle bounds) {
+            if (this._isElevated) {
+                AdminWarningBanner.Paint(spriteBatch,
+                                         this,
+                                         new Rectangle(this.ContentRegion.X,
+                                                       this.ContentRegion.Y,
+                                                       this.ContentRegion.Width,
+                                                       AdminWarningBanner.BannerHeight));
+            }
+
+            base.PaintAfterChildren(spriteBatch, bounds);
         }
 
         private void OnBrowserPanelChanged(BrowserPanel panel) {

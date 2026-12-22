@@ -38,6 +38,11 @@ unclipped badge at the top-left corner so it can extend beyond the window frame.
 - Microsoft Edge or Google Chrome installed (or a Chromium-based browser with a
   compatible DevTools Protocol implementation)
 
+> **Administrator warning:** If Blish HUD is running as administrator, the
+> headless browser it launches inherits the same elevation. Browsing the internet
+> with elevated privileges is strongly discouraged. Magitech Browser displays a
+> permanent warning banner in the window while elevated.
+
 ## Build
 
 ```powershell

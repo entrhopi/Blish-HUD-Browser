@@ -198,13 +198,17 @@ namespace Browser {
 
         public override void UpdateContainer(GameTime gameTime) {
             if (this.Parent != null) {
-                Point targetSize = this.Parent.ContentRegion.Size;
-                if (targetSize.X > 0 && targetSize.Y > 0 && this.Size != targetSize) {
+                Point parentSize = this.Parent.ContentRegion.Size;
+                int topInset = (this.Parent as BrowserWindow)?.ContentTopInset ?? 0;
+                Point targetSize = new Point(parentSize.X, Math.Max(1, parentSize.Y - topInset));
+                Point targetLocation = new Point(0, topInset);
+
+                if (parentSize.X > 0 && parentSize.Y > 0 && this.Size != targetSize) {
                     this.Size = targetSize;
                 }
 
-                if (this.Location != Point.Zero) {
-                    this.Location = Point.Zero;
+                if (this.Location != targetLocation) {
+                    this.Location = targetLocation;
                 }
             }
 

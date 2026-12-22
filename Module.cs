@@ -69,6 +69,10 @@ namespace Browser {
         }
 
         protected override void OnModuleLoaded(EventArgs e) {
+            if (AdminPrivileges.IsElevated) {
+                Logger.Warn("Blish HUD is running as administrator; Magitech Browser will also run elevated. Browsing the internet as administrator is strongly discouraged.");
+            }
+
             try {
                 this.CreateUi();
             } catch (Exception ex) {
