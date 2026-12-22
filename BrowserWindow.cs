@@ -28,6 +28,8 @@ namespace Browser {
 
         private readonly BrowserSettings _settings;
         private readonly BrowserSession _session;
+        private readonly Texture2D _emblemTexture;
+        private Texture2D _emblemPlaceholder;
         private readonly Tab _browserTab;
         private readonly Tab _favoritesTab;
         private readonly Tab _settingsTab;
@@ -50,7 +52,14 @@ namespace Browser {
 
             this.Title              = "Magitech Browser";
             this.Subtitle           = "Browser";
-            this.Emblem             = emblem;
+            this._emblemTexture     = emblem;
+            if (emblem != null) {
+                // WindowBase2 only reserves the wide title offset when an emblem is set.
+                // Use a transparent placeholder there and draw the real emblem ourselves so
+                // the large badge can extend past the window bounds without being clipped.
+                this._emblemPlaceholder = CreateTransparentTexture();
+                this.Emblem             = this._emblemPlaceholder;
+            }
             this.CanClose           = true;
             this.CanCloseWithEscape = true;
             this.CanResize          = true;
@@ -78,6 +87,42 @@ namespace Browser {
             this.Tabs.Add(this._browserTab);
             this.Tabs.Add(this._favoritesTab);
             this.Tabs.Add(this._settingsTab);
+        }
+
+        private static Texture2D CreateTransparentTexture() {
+            using (var context = GameService.Graphics.LendGraphicsDeviceContext()) {
+                var texture = new Texture2D(context.GraphicsDevice, 1, 1);
+                texture.SetData(new[] { Color.Transparent });
+                return texture;
+            }
+        }
+
+        private Rectangle GetEmblemDrawBounds() {
+            int width  = this._emblemTexture.Width;
+            int height = this._emblemTexture.Height;
+
+            // The pedestal tip in the 128x128 emblem is at texture x=63. Offset the badge so
+            // the tip lines up with the sidebar tab icons (centered at local x=24), while the
+            // rest can stick out above the window frame without being clipped.
+            return new Rectangle(-width / 2 + 25, -46 * height / 128, width, height);
+        }
+
+        public override void Draw(SpriteBatch spriteBatch, Rectangle drawBounds, Rectangle scissor) {
+            base.Draw(spriteBatch, drawBounds, scissor);
+
+            if (this._emblemTexture == null || ReferenceEquals(this._emblemTexture, ContentService.Textures.Error)) {
+                return;
+            }
+
+            GraphicsDevice graphicsDevice = spriteBatch.GraphicsDevice;
+            Rectangle savedScissor = graphicsDevice.ScissorRectangle;
+            graphicsDevice.ScissorRectangle = GameService.Graphics.SpriteScreen.LocalBounds.ScaleBy(GameService.Graphics.UIScaleMultiplier);
+
+            spriteBatch.Begin(this.SpriteBatchParameters);
+            spriteBatch.DrawOnCtrl(this, this._emblemTexture, this.GetEmblemDrawBounds());
+            spriteBatch.End();
+
+            graphicsDevice.ScissorRectangle = savedScissor;
         }
 
         private void OnBrowserPanelChanged(BrowserPanel panel) {
@@ -262,6 +307,8 @@ namespace Browser {
 
         protected override void DisposeControl() {
             this._browserPanel?.ReleaseInputCapture();
+            this._emblemPlaceholder?.Dispose();
+            this._emblemPlaceholder = null;
             base.DisposeControl();
         }
 

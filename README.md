@@ -25,10 +25,12 @@ benefits from the security updates of the installed browser.
 - Corner icon and configurable hotkey (default `Ctrl+Shift+O`) to toggle the window
 - Pauses the browser when the window is closed to keep memory usage low
 
-The module icons use Guild Wars 2 UI texture `156035` (the beige painted globe
-with ink splatter). The corner icon uses a center 80×80 crop to trim the excess
-transparent padding, the titlebar emblem uses a center 96×96 crop, and the
-sidebar tab icon is a 32×32 downscale of the 96×96 crop.
+The corner icon and sidebar tab icon use Guild Wars 2 UI texture `156035` (the
+beige painted globe with ink splatter). The corner icon uses a center 80×80 crop
+to trim the excess transparent padding and the sidebar tab icon is a 32×32
+downscale of the center 96×96 crop. The titlebar emblem uses Guild Wars 2 icon
+`102399`, faithfully AI-upscaled to a 128×128 transparent icon, drawn as an
+unclipped badge at the top-left corner so it can extend beyond the window frame.
 
 ## Requirements
 
