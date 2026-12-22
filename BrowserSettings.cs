@@ -24,6 +24,13 @@ namespace Browser {
 
         public const string DefaultStartPage = "https://duckduckgo.com/";
         public const string DefaultSearchUrl = "https://html.duckduckgo.com/html/?q={0}";
+        public const int DefaultFrameQuality = 80;
+        public const int DefaultMaxFrameRate = 30;
+        public const bool DefaultKeepBrowserRunning = false;
+
+        public static KeyBinding CreateDefaultToggleWindowKeybind() {
+            return new KeyBinding(ModifierKeys.Shift | ModifierKeys.Ctrl, Keys.O);
+        }
 
         private static readonly FavoriteItem[] DefaultFavorites = {
             new FavoriteItem("Guild Wars 2",      "https://www.guildwars2.com/"),
@@ -62,19 +69,19 @@ namespace Browser {
 
                 ToggleWindowKeybind = settings.DefineSetting(
                     ToggleKeybindKey,
-                    new KeyBinding(ModifierKeys.Shift | ModifierKeys.Ctrl, Keys.O),
+                    CreateDefaultToggleWindowKeybind(),
                     () => "Toggle window keybind",
                     () => "Global hotkey that shows or hides the Magitech Browser window."),
 
                 FrameQuality = settings.DefineSetting(
                     FrameQualityKey,
-                    80,
+                    DefaultFrameQuality,
                     () => "JPEG frame quality",
                     () => "Screencast quality between 30 and 95. Higher values look sharper but use more CPU and bandwidth."),
 
                 MaxFrameRate = settings.DefineSetting(
                     MaxFrameRateKey,
-                    30,
+                    DefaultMaxFrameRate,
                     () => "Max frame rate",
                     () => "Maximum number of browser frames decoded per second (5-60).")
             };
@@ -84,7 +91,7 @@ namespace Browser {
 
             result.KeepBrowserRunning = settings.DefineSetting(
                 KeepRunningKey,
-                false,
+                DefaultKeepBrowserRunning,
                 () => "Keep browser running when window is closed",
                 () => "When enabled, the headless browser stays alive while the window is hidden so reopening is instant. Uses more memory.");
 
@@ -95,6 +102,16 @@ namespace Browser {
                 () => "Saved pages shown in the Favorites sidebar tab.");
 
             return result;
+        }
+
+        public void ResetToDefaults() {
+            this.StartPage.Value            = DefaultStartPage;
+            this.SearchUrl.Value            = DefaultSearchUrl;
+            this.BrowserExecutablePath.Value = string.Empty;
+            this.ToggleWindowKeybind.Value  = CreateDefaultToggleWindowKeybind();
+            this.FrameQuality.Value         = DefaultFrameQuality;
+            this.MaxFrameRate.Value         = DefaultMaxFrameRate;
+            this.KeepBrowserRunning.Value   = DefaultKeepBrowserRunning;
         }
 
         public List<FavoriteItem> GetFavorites() {

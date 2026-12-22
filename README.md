@@ -94,7 +94,8 @@ browsing data.
 
 All settings live in the **Settings** sidebar tab of the Magitech Browser window.
 Blish HUD's built-in module settings page shows an **Open Magitech Browser Settings**
-button that opens that tab directly.
+button that opens that tab directly. The **Reset to Defaults** button restores
+all settings on that tab to their defaults; saved favorites are kept.
 
 | Setting | Default | Description |
 | --- | --- | --- |

@@ -58,6 +58,9 @@ namespace Browser {
             private const int ValueLabelWidth  = 56;
             private const int KeybindHintWidth = 150;
             private const int CheckboxHintX    = 84;
+            private const int ResetButtonWidth = 160;
+            private const int ResetButtonHeight = 26;
+            private const int ResetTopSpacing  = 10;
 
             private static readonly Color PanelColor   = Color.FromNonPremultiplied(17, 19, 25, 238);
             private static readonly Color LabelColor   = Color.FromNonPremultiplied(244, 242, 234, 255);
@@ -88,6 +91,7 @@ namespace Browser {
             private readonly TrackBar _qualityTrackBar;
             private readonly TrackBar _frameRateTrackBar;
             private readonly Checkbox _keepRunningCheckbox;
+            private readonly StandardButton _resetButton;
 
             private readonly Label _searchUrlHint;
             private readonly Label _executableHint;
@@ -203,6 +207,29 @@ namespace Browser {
                     }
                 };
                 this._keepRunningHint = this.CreateHint("Stay loaded while the window is hidden.");
+
+                this._resetButton = new StandardButton {
+                    Parent           = this,
+                    Text             = "Reset to Defaults",
+                    Size             = new Point(ResetButtonWidth, ResetButtonHeight),
+                    BasicTooltipText = "Restore the settings on this tab to their default values. Favorites are kept."
+                };
+                this._resetButton.Click += (sender, args) => this.ResetSettingsToDefaults();
+
+                this.UpdateValueLabels();
+            }
+
+            private void ResetSettingsToDefaults() {
+                this._settings.ResetToDefaults();
+
+                this._startPageBox.Text        = this._settings.StartPage.Value;
+                this._searchUrlBox.Text        = this._settings.SearchUrl.Value;
+                this._executableBox.Text       = this._settings.BrowserExecutablePath.Value;
+                this._keybindAssigner.KeyBinding = this._settings.ToggleWindowKeybind.Value;
+                this._keybindAssigner.Invalidate();
+                this._qualityTrackBar.Value    = this._settings.FrameQuality.Value;
+                this._frameRateTrackBar.Value  = this._settings.MaxFrameRate.Value;
+                this._keepRunningCheckbox.Checked = this._settings.KeepBrowserRunning.Value;
 
                 this.UpdateValueLabels();
             }
@@ -326,6 +353,10 @@ namespace Browser {
                 this._keepRunningHint.Location     = new Point(controlX + CheckboxHintX, y);
                 this._keepRunningHint.Size         = new Point(Math.Max(1, innerWidth - PadX - (controlX + CheckboxHintX)), RowHeight);
                 y += RowHeight + RowSpacing;
+
+                this._resetButton.Location = new Point(controlX, y + ResetTopSpacing);
+                this._resetButton.Size     = new Point(ResetButtonWidth, ResetButtonHeight);
+                y += ResetTopSpacing + ResetButtonHeight;
 
                 int contentHeight = y + PadBottom;
                 bool needScroll   = contentHeight > innerHeight;
