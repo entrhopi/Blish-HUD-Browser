@@ -15,9 +15,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>0.1.0</Version>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <FileVersion>0.1.0.0</FileVersion>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
     <Product>Magitech Browser</Product>
     <AssemblyTitle>Magitech Browser</AssemblyTitle>
     <Company>entrhopi</Company>
@@ -33,7 +33,7 @@
       Blish HUD and its dependencies are supplied by Blish HUD.exe at runtime.
       They are referenced for compilation only and must never be packaged in the .bhm.
     -->
-    <PackageReference Include="BlishHUD" Version="1.2.0" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
+    <PackageReference Include="BlishHUD" Version="1.3.2" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="MonoGame.Framework.WindowsDX" Version="3.8.0.1641" ExcludeAssets="runtime;build;native;analyzers;contentFiles" PrivateAssets="all" />
     <PackageReference Include="MonoGame.Extended" Version="3.8.0" ExcludeAssets="runtime;build;native;analyzers;contentFiles" PrivateAssets="all" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.1" ExcludeAssets="runtime;build;native;analyzers;contentFiles" PrivateAssets="all" />

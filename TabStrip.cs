@@ -5,7 +5,6 @@ using Blish_HUD.Controls;
 using Blish_HUD.Input;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using MonoGame.Extended.BitmapFonts;
 
 namespace Browser {
 
@@ -164,7 +163,7 @@ namespace Browser {
                 Color titleColor = isActive ? Color.White : Color.FromNonPremultiplied(196, 203, 214, 255);
 
                 spriteBatch.DrawStringOnCtrl(this,
-                                             TruncateText(title, Content.DefaultFont14, titleRect.Width),
+                                             title,
                                              Content.DefaultFont14,
                                              titleRect,
                                              titleColor,
@@ -172,7 +171,8 @@ namespace Browser {
                                              stroke: false,
                                              strokeDistance: 1,
                                              horizontalAlignment: HorizontalAlignment.Left,
-                                             verticalAlignment: VerticalAlignment.Middle);
+                                             verticalAlignment: VerticalAlignment.Middle,
+                                             clippingRectangle: titleRect);
 
                 bool closeHovered = isHovered && this._hoverClose;
                 Color closeColor = closeHovered
@@ -214,21 +214,6 @@ namespace Browser {
                                              horizontalAlignment: HorizontalAlignment.Center,
                                              verticalAlignment: VerticalAlignment.Middle);
             }
-        }
-
-        private static string TruncateText(string text, BitmapFont font, int maxWidth) {
-            if (string.IsNullOrEmpty(text) || maxWidth <= 0) return string.Empty;
-            if (font.MeasureString(text).Width <= maxWidth) return text;
-
-            const string ellipsis = "...";
-            for (int length = text.Length - 1; length > 0; length--) {
-                string candidate = text.Substring(0, length).TrimEnd() + ellipsis;
-                if (font.MeasureString(candidate).Width <= maxWidth) {
-                    return candidate;
-                }
-            }
-
-            return ellipsis;
         }
 
         private static string GetTabTitle(BrowserTab tab) {

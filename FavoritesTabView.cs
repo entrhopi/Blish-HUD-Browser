@@ -6,7 +6,6 @@ using Blish_HUD.Graphics.UI;
 using Blish_HUD.Input;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using MonoGame.Extended.BitmapFonts;
 
 namespace Browser {
 
@@ -256,21 +255,6 @@ namespace Browser {
                                      RemoveButtonSize);
             }
 
-            private static string TruncateText(string text, BitmapFont font, int maxWidth) {
-                if (string.IsNullOrEmpty(text) || maxWidth <= 0) return string.Empty;
-                if (font.MeasureString(text).Width <= maxWidth) return text;
-
-                const string ellipsis = "...";
-                for (int length = text.Length - 1; length > 0; length--) {
-                    string candidate = text.Substring(0, length).TrimEnd() + ellipsis;
-                    if (font.MeasureString(candidate).Width <= maxWidth) {
-                        return candidate;
-                    }
-                }
-
-                return ellipsis;
-            }
-
             protected override void Paint(SpriteBatch spriteBatch, Rectangle bounds) {
                 bool hover = this.MouseOver;
                 Rectangle removeRect = GetRemoveRegion(bounds.Width, bounds.Height);
@@ -289,7 +273,7 @@ namespace Browser {
                 Rectangle urlRect   = new Rectangle(18, 29, textWidth, 18);
 
                 spriteBatch.DrawStringOnCtrl(this,
-                                             TruncateText(this._title, Content.DefaultFont16, titleRect.Width),
+                                             this._title,
                                              Content.DefaultFont16,
                                              titleRect,
                                              hover ? TitleHoverColor : TitleColor,
@@ -297,10 +281,11 @@ namespace Browser {
                                              false,
                                              1,
                                              HorizontalAlignment.Left,
-                                             VerticalAlignment.Middle);
+                                             VerticalAlignment.Middle,
+                                             titleRect);
 
                 spriteBatch.DrawStringOnCtrl(this,
-                                             TruncateText(this._url, Content.DefaultFont12, urlRect.Width),
+                                             this._url,
                                              Content.DefaultFont12,
                                              urlRect,
                                              UrlColor,
@@ -308,7 +293,8 @@ namespace Browser {
                                              false,
                                              1,
                                              HorizontalAlignment.Left,
-                                             VerticalAlignment.Middle);
+                                             VerticalAlignment.Middle,
+                                             urlRect);
 
                 spriteBatch.DrawOnCtrl(this, ContentService.Textures.Pixel, removeRect, removeHover ? RemoveBgHover : RemoveBgColor);
 

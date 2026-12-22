@@ -34,7 +34,7 @@ unclipped badge at the top-left corner so it can extend beyond the window frame.
 
 ## Requirements
 
-- Blish HUD 1.2.0 or newer
+- Blish HUD 1.3.2 or newer
 - Microsoft Edge or Google Chrome installed (or a Chromium-based browser with a
   compatible DevTools Protocol implementation)
 
