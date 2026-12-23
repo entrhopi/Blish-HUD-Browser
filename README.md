@@ -28,9 +28,12 @@ benefits from the security updates of the installed browser.
 The corner icon and sidebar tab icon use Guild Wars 2 UI texture `156035` (the
 beige painted globe with ink splatter). The corner icon uses a center 80×80 crop
 to trim the excess transparent padding and the sidebar tab icon is a 32×32
-downscale of the center 96×96 crop. The titlebar emblem uses Guild Wars 2 icon
-`102399`, faithfully AI-upscaled to a 128×128 transparent icon, drawn as an
-unclipped badge at the top-left corner so it can extend beyond the window frame.
+downscale of the center 96×96 crop. The Favorites tab uses a beige-tinted 32×32
+version of the Guild Wars 2 heart icon `156627`
+(`browser-favorites-icon.png`) so it matches the other sidebar icons. The
+titlebar emblem uses Guild Wars 2 icon `102399`, faithfully AI-upscaled to a
+128×128 transparent icon, drawn as an unclipped badge at the top-left corner so
+it can extend beyond the window frame.
 
 ## Requirements
 

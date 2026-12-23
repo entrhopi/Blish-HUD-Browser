@@ -38,7 +38,7 @@ namespace Browser {
         private Point _initialLocation;
         private Point _lastScreenSize = Point.Zero;
 
-        public BrowserWindow(BrowserSettings settings, BrowserSession session, Texture2D emblem, Texture2D tabIcon)
+        public BrowserWindow(BrowserSettings settings, BrowserSession session, Texture2D emblem, Texture2D tabIcon, Texture2D favoritesIcon)
             : base(AsyncTexture2D.FromAssetId(155976), WindowRigidRegion, ContentRegionRect, DefaultWindowSize) {
             this._settings = settings ?? throw new ArgumentNullException(nameof(settings));
             this._session  = session ?? throw new ArgumentNullException(nameof(session));
@@ -76,7 +76,7 @@ namespace Browser {
                                        () => new BrowserTabView(this._session, this._settings, this.OnBrowserPanelChanged),
                                        "Browser");
 
-            this._favoritesTab = new Tab(AsyncTexture2D.FromAssetId(156627),
+            this._favoritesTab = new Tab(new AsyncTexture2D(favoritesIcon ?? tabIcon ?? emblem),
                                          () => new FavoritesTabView(this._settings, this.OpenFavoriteInNewTab),
                                          "Favorites");
 
