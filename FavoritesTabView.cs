@@ -26,13 +26,10 @@ namespace Browser {
         }
 
         protected override void Build(Container buildPanel) {
-            int topInset = (buildPanel as BrowserWindow)?.ContentTopInset ?? 0;
-            Point contentSize = buildPanel.ContentRegion.Size;
-
             this._panel = new FavoritesPanel(this._settings, this._openFavorite) {
                 Parent           = buildPanel,
-                Location         = new Point(0, topInset),
-                Size             = new Point(Math.Max(1, contentSize.X), Math.Max(1, contentSize.Y - topInset)),
+                Location         = Point.Zero,
+                Size             = buildPanel.ContentRegion.Size,
                 WidthSizingMode  = SizingMode.Fill,
                 HeightSizingMode = SizingMode.Fill
             };

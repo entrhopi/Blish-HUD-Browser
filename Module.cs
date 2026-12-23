@@ -33,6 +33,7 @@ namespace Browser {
         private BrowserSettings _settings;
         private BrowserSession _session;
         private BrowserWindow _window;
+        private AdminBlockedWindow _blockedWindow;
         private CornerIcon _cornerIcon;
         private Texture2D _iconTexture;
         private Texture2D _iconHoverTexture;
@@ -70,7 +71,7 @@ namespace Browser {
 
         protected override void OnModuleLoaded(EventArgs e) {
             if (AdminPrivileges.IsElevated) {
-                Logger.Warn("Blish HUD is running as administrator; Magitech Browser will also run elevated. Browsing the internet as administrator is strongly discouraged.");
+                Logger.Warn("Blish HUD is running as administrator; Magitech Browser is disabled because the browser would also run elevated. Restart Blish HUD without administrator privileges to use the module.");
             }
 
             try {
@@ -82,9 +83,13 @@ namespace Browser {
             // Base handler must be called.
             base.OnModuleLoaded(e);
 
-            // Optional developer convenience: open the browser automatically when launched for testing.
-            if (this._window != null && string.Equals(Environment.GetEnvironmentVariable("BLISH_BROWSER_AUTOSHOW"), "1", StringComparison.Ordinal)) {
-                this._window.Show();
+            // Optional developer convenience: open the browser (or disabled notice) automatically when launched for testing.
+            if (string.Equals(Environment.GetEnvironmentVariable("BLISH_BROWSER_AUTOSHOW"), "1", StringComparison.Ordinal)) {
+                if (this._blockedWindow != null) {
+                    this._blockedWindow.Show();
+                } else {
+                    this._window?.Show();
+                }
             }
         }
 
@@ -96,6 +101,19 @@ namespace Browser {
             this._iconHoverTexture = this.ContentsManager.GetTexture("browser-icon-hover.png", this._iconTexture);
             this._emblemTexture    = this.ContentsManager.GetTexture("browser-emblem.png", this._iconTexture);
             this._tabIconTexture   = this.ContentsManager.GetTexture("browser-tab-icon.png", this._iconTexture);
+
+            if (AdminPrivileges.IsElevated) {
+                this._blockedWindow = new AdminBlockedWindow(this._emblemTexture) {
+                    Parent = GameService.Graphics.SpriteScreen
+                };
+
+                this._cornerIcon = new CornerIcon(this._iconTexture, this._iconHoverTexture, "Magitech Browser") {
+                    Priority = 1337
+                };
+                this._cornerIcon.Click += this.OnCornerIconClick;
+                GameService.GameIntegration.Gw2Instance.Gw2Closed += this.OnGw2Closed;
+                return;
+            }
 
             string dataDirectory = this.DirectoriesManager.GetFullDirectoryPath("browser");
             if (string.IsNullOrWhiteSpace(dataDirectory)) {
@@ -118,7 +136,11 @@ namespace Browser {
         }
 
         private void OnGw2Closed(object sender, EventArgs e) {
-            this._window?.HandleGameClosed();
+            if (this._blockedWindow != null) {
+                this._blockedWindow.HandleGameClosed();
+            } else {
+                this._window?.HandleGameClosed();
+            }
         }
 
         private void OnCornerIconClick(object sender, MouseEventArgs e) {
@@ -127,11 +149,22 @@ namespace Browser {
         }
 
         public void ToggleWindow() {
+            if (this._blockedWindow != null) {
+                Logger.Debug("Toggle Magitech Browser window requested (currently visible: {visible}).", this._blockedWindow.Visible);
+                this._blockedWindow.ToggleWindow();
+                return;
+            }
+
             Logger.Debug("Toggle Magitech Browser window requested (currently visible: {visible}).", this._window?.Visible);
             this._window?.ToggleWindow();
         }
 
         public void OpenSettingsTab() {
+            if (this._blockedWindow != null) {
+                this._blockedWindow.Show();
+                return;
+            }
+
             this._window?.ShowSettingsTab();
         }
 
@@ -185,6 +218,11 @@ namespace Browser {
             if (this._window != null) {
                 this._window.Dispose();
                 this._window = null;
+            }
+
+            if (this._blockedWindow != null) {
+                this._blockedWindow.Dispose();
+                this._blockedWindow = null;
             }
 
             if (this._session != null) {
