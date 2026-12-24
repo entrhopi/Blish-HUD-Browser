@@ -6,7 +6,7 @@ using System.IO;
 namespace Browser {
 
     /// <summary>
-    /// Reusable RGBA pixel buffer for a decoded screencast frame.
+    /// Reusable BGRX pixel buffer for a decoded screencast frame.
     /// </summary>
     public sealed class FrameBuffer {
 
@@ -29,7 +29,8 @@ namespace Browser {
     }
 
     /// <summary>
-    /// Decodes JPEG screencast frames into RGBA buffers suitable for MonoGame's Texture2D.SetData.
+    /// Decodes JPEG screencast frames into BGRX buffers suitable for MonoGame's
+    /// Texture2D.SetData with SurfaceFormat.Bgr32.
     /// </summary>
     internal static class FrameDecoder {
 
@@ -50,7 +51,7 @@ namespace Browser {
                                                       PixelFormat.Format32bppArgb);
 
                     try {
-                        CopyBgraToRgba(data, target.Pixels, width, height);
+                        CopyBgrRows(data, target.Pixels, width, height);
                     } finally {
                         bitmap.UnlockBits(data);
                     }
@@ -63,25 +64,17 @@ namespace Browser {
             }
         }
 
-        private static unsafe void CopyBgraToRgba(BitmapData source, byte[] destination, int width, int height) {
+        private static unsafe void CopyBgrRows(BitmapData source, byte[] destination, int width, int height) {
+            int rowBytes = checked(width * 4);
+
             fixed (byte* destinationBase = destination) {
                 byte* sourceRow = (byte*)source.Scan0;
 
+                // GDI+ Format32bppArgb is BGRA in memory, while MonoGame SurfaceFormat.Bgr32
+                // is BGRX (the fourth byte is ignored). Copy each row without channel swizzling.
                 for (int y = 0; y < height; y++) {
-                    byte* sourcePixel = sourceRow;
-                    byte* destinationPixel = destinationBase + (long)y * width * 4;
-
-                    for (int x = 0; x < width; x++) {
-                        // GDI+ Format32bppArgb is BGRA in memory; MonoGame SurfaceFormat.Color expects RGBA.
-                        destinationPixel[0] = sourcePixel[2];
-                        destinationPixel[1] = sourcePixel[1];
-                        destinationPixel[2] = sourcePixel[0];
-                        destinationPixel[3] = 255;
-
-                        sourcePixel      += 4;
-                        destinationPixel += 4;
-                    }
-
+                    byte* destinationRow = destinationBase + (long)y * rowBytes;
+                    Buffer.MemoryCopy(sourceRow, destinationRow, rowBytes, rowBytes);
                     sourceRow += source.Stride;
                 }
             }

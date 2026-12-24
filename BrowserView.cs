@@ -546,7 +546,7 @@ namespace Browser {
                 using (var ctx = GameService.Graphics.LendGraphicsDeviceContext()) {
                     if (this._texture == null || this._texture.Width != frame.Width || this._texture.Height != frame.Height) {
                         this._texture?.Dispose();
-                        this._texture = new Texture2D(ctx.GraphicsDevice, frame.Width, frame.Height, false, SurfaceFormat.Color);
+                        this._texture = new Texture2D(ctx.GraphicsDevice, frame.Width, frame.Height, false, SurfaceFormat.Bgr32);
                     }
 
                     this._texture.SetData(frame.Pixels);
