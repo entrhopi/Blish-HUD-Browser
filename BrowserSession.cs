@@ -1254,47 +1254,50 @@ namespace Browser {
         private void DecodeLoop(CancellationToken token) {
             int lastDecodedTick = 0;
 
-            while (!token.IsCancellationRequested) {
-                try {
-                    this._frameSignal.Wait(token);
-                } catch (OperationCanceledException) {
-                    break;
-                }
-
+            // Keep WIC alive entirely on the decode worker thread.
+            using (var frameDecoder = new FrameDecoder()) {
                 while (!token.IsCancellationRequested) {
-                    byte[] jpeg = Interlocked.Exchange(ref this._pendingJpeg, null);
-                    if (jpeg == null) break;
-
-                    int minIntervalMs = 1000 / Math.Max(1, this._settings.GetMaxFrameRate());
-                    int now = Environment.TickCount;
-                    int elapsed = unchecked(now - lastDecodedTick);
-
-                    if (lastDecodedTick != 0 && elapsed >= 0 && elapsed < minIntervalMs) {
-                        int delay = minIntervalMs - elapsed;
-                        if (token.WaitHandle.WaitOne(delay)) break;
-
-                        byte[] newer = Interlocked.Exchange(ref this._pendingJpeg, null);
-                        if (newer != null) jpeg = newer;
+                    try {
+                        this._frameSignal.Wait(token);
+                    } catch (OperationCanceledException) {
+                        break;
                     }
 
-                    FrameBuffer buffer = this.RentFrameBuffer();
-                    if (!FrameDecoder.TryDecode(jpeg, buffer)) {
-                        this.ReturnFrameBuffer(buffer);
-                        continue;
+                    while (!token.IsCancellationRequested) {
+                        byte[] jpeg = Interlocked.Exchange(ref this._pendingJpeg, null);
+                        if (jpeg == null) break;
+
+                        int minIntervalMs = 1000 / Math.Max(1, this._settings.GetMaxFrameRate());
+                        int now = Environment.TickCount;
+                        int elapsed = unchecked(now - lastDecodedTick);
+
+                        if (lastDecodedTick != 0 && elapsed >= 0 && elapsed < minIntervalMs) {
+                            int delay = minIntervalMs - elapsed;
+                            if (token.WaitHandle.WaitOne(delay)) break;
+
+                            byte[] newer = Interlocked.Exchange(ref this._pendingJpeg, null);
+                            if (newer != null) jpeg = newer;
+                        }
+
+                        FrameBuffer buffer = this.RentFrameBuffer();
+                        if (!frameDecoder.TryDecode(jpeg, buffer)) {
+                            this.ReturnFrameBuffer(buffer);
+                            continue;
+                        }
+
+                        lastDecodedTick = Environment.TickCount;
+
+                        FrameBuffer previous = Interlocked.Exchange(ref this._latestFrame, buffer);
+                        if (previous != null) {
+                            this.ReturnFrameBuffer(previous);
+                        }
                     }
 
-                    lastDecodedTick = Environment.TickCount;
+                    this._frameSignal.Reset();
 
-                    FrameBuffer previous = Interlocked.Exchange(ref this._latestFrame, buffer);
-                    if (previous != null) {
-                        this.ReturnFrameBuffer(previous);
+                    if (Volatile.Read(ref this._pendingJpeg) != null) {
+                        this._frameSignal.Set();
                     }
-                }
-
-                this._frameSignal.Reset();
-
-                if (Volatile.Read(ref this._pendingJpeg) != null) {
-                    this._frameSignal.Set();
                 }
             }
         }

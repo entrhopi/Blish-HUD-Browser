@@ -1,7 +1,6 @@
 using System;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.IO;
+using SharpDX;
+using SharpDX.WIC;
 
 namespace Browser {
 
@@ -30,33 +29,41 @@ namespace Browser {
 
     /// <summary>
     /// Decodes JPEG screencast frames into BGRX buffers suitable for MonoGame's
-    /// Texture2D.SetData with SurfaceFormat.Bgr32.
+    /// Texture2D.SetData with SurfaceFormat.Bgr32 using the Windows Imaging Component.
     /// </summary>
-    internal static class FrameDecoder {
+    internal sealed class FrameDecoder : IDisposable {
 
-        public static bool TryDecode(byte[] encodedFrame, FrameBuffer target) {
+        private ImagingFactory _factory;
+
+        public unsafe bool TryDecode(byte[] encodedFrame, FrameBuffer target) {
             if (encodedFrame == null || encodedFrame.Length == 0) return false;
 
             try {
-                using (var stream = new MemoryStream(encodedFrame, false))
-                using (var bitmap = new Bitmap(stream)) {
-                    int width  = bitmap.Width;
-                    int height = bitmap.Height;
-                    if (width <= 0 || height <= 0) return false;
+                ImagingFactory factory = this.GetFactory();
 
-                    target.EnsureSize(width, height);
+                fixed (byte* encodedPointer = encodedFrame) {
+                    using (var stream = new WICStream(factory, new DataPointer(encodedPointer, encodedFrame.Length)))
+                    using (var decoder = new BitmapDecoder(factory, stream, DecodeOptions.CacheOnDemand))
+                    using (BitmapFrameDecode frame = decoder.GetFrame(0)) {
+                        Size2 size = frame.Size;
+                        int width  = size.Width;
+                        int height = size.Height;
+                        if (width <= 0 || height <= 0) return false;
 
-                    BitmapData data = bitmap.LockBits(new Rectangle(0, 0, width, height),
-                                                      ImageLockMode.ReadOnly,
-                                                      PixelFormat.Format32bppArgb);
+                        target.EnsureSize(width, height);
+                        int stride = checked(width * 4);
 
-                    try {
-                        CopyBgrRows(data, target.Pixels, width, height);
-                    } finally {
-                        bitmap.UnlockBits(data);
+                        if (frame.PixelFormat == PixelFormat.Format32bppBGR) {
+                            frame.CopyPixels(target.Pixels, stride);
+                        } else {
+                            using (var converter = new FormatConverter(factory)) {
+                                converter.Initialize(frame, PixelFormat.Format32bppBGR);
+                                converter.CopyPixels(target.Pixels, stride);
+                            }
+                        }
+
+                        return true;
                     }
-
-                    return true;
                 }
             } catch {
                 // Truncated or corrupt frames can occur while a tab is closing; skip them.
@@ -64,20 +71,13 @@ namespace Browser {
             }
         }
 
-        private static unsafe void CopyBgrRows(BitmapData source, byte[] destination, int width, int height) {
-            int rowBytes = checked(width * 4);
+        private ImagingFactory GetFactory() {
+            return this._factory ?? (this._factory = new ImagingFactory());
+        }
 
-            fixed (byte* destinationBase = destination) {
-                byte* sourceRow = (byte*)source.Scan0;
-
-                // GDI+ Format32bppArgb is BGRA in memory, while MonoGame SurfaceFormat.Bgr32
-                // is BGRX (the fourth byte is ignored). Copy each row without channel swizzling.
-                for (int y = 0; y < height; y++) {
-                    byte* destinationRow = destinationBase + (long)y * rowBytes;
-                    Buffer.MemoryCopy(sourceRow, destinationRow, rowBytes, rowBytes);
-                    sourceRow += source.Stride;
-                }
-            }
+        public void Dispose() {
+            this._factory?.Dispose();
+            this._factory = null;
         }
 
     }

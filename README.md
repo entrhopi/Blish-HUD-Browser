@@ -9,7 +9,10 @@ page with `Page.startScreencast`, and renders the frames inside a native-looking
 Blish HUD window. Mouse, wheel and keyboard input is forwarded to the page.
 
 Because no browser engine is bundled, the module stays small and automatically
-benefits from the security updates of the installed browser.
+benefits from the security updates of the installed browser. Screencast JPEG
+frames are decoded with the Windows Imaging Component (WIC) via the
+`SharpDX.Direct2D1` assembly supplied by Blish HUD, then uploaded directly as
+BGRX pixels without a channel swizzle.
 
 ## Features
 
