@@ -101,10 +101,11 @@ namespace Browser {
             int width  = this._emblemTexture.Width;
             int height = this._emblemTexture.Height;
 
-            // The pedestal tip in the 128x128 emblem is at texture x=63. Offset the badge so
-            // the tip lines up with the sidebar tab icons (centered at local x=24), while the
-            // rest can stick out above the window frame without being clipped.
-            return new Rectangle(-width / 2 + 25, -46 * height / 128, width, height);
+            // The bottom diamond tip is centered horizontally in the icon texture.
+            // Offset the badge so the tip lines up with the sidebar tab icons
+            // (centered at local x=24), while the rest can stick out above the
+            // window frame without being clipped.
+            return new Rectangle(-width / 2 + 24, -46 * height / 128 + 10, width, height);
         }
 
         public override void Draw(SpriteBatch spriteBatch, Rectangle drawBounds, Rectangle scissor) {

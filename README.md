@@ -34,9 +34,10 @@ to trim the excess transparent padding and the sidebar tab icon is a 32×32
 downscale of the center 96×96 crop. The Favorites tab uses a beige-tinted 32×32
 version of the Guild Wars 2 heart icon `156627`
 (`browser-favorites-icon.png`) so it matches the other sidebar icons. The
-titlebar emblem uses Guild Wars 2 icon `102399`, faithfully AI-upscaled to a
-128×128 transparent icon, drawn as an unclipped badge at the top-left corner so
-it can extend beyond the window frame.
+titlebar emblem is the custom Magitech Browser icon
+(`browser-emblem.png`), resized to a 96×96 transparent texture and drawn as
+an unclipped badge at the top-left corner so it can extend beyond the window
+frame.
 
 ## Requirements
 

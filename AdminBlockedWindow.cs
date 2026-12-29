@@ -159,7 +159,7 @@ namespace Browser {
             int width  = this._emblemTexture.Width;
             int height = this._emblemTexture.Height;
 
-            return new Rectangle(-width / 2 + 25, -46 * height / 128, width, height);
+            return new Rectangle(-width / 2 + 24, -46 * height / 128 + 10, width, height);
         }
 
         public override void Draw(SpriteBatch spriteBatch, Rectangle drawBounds, Rectangle scissor) {
