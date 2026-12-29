@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using Blish_HUD;
 using Blish_HUD.Controls;
+using Blish_HUD.Input;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 
 namespace Browser {
 
@@ -16,10 +18,12 @@ namespace Browser {
 
         private const int StateRefreshIntervalMs = 350;
         private const int FavoriteFeedbackDurationMs = 2500;
+        private const int FindDebounceMs = 180;
 
         private readonly BrowserSettings _settings;
         private readonly BrowserSession _session;
         private readonly HashSet<string> _favoriteUrlKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly object _findResultLock = new object();
 
         private readonly TabStrip _tabStrip;
         private readonly StandardButton _backButton;
@@ -29,10 +33,23 @@ namespace Browser {
         private readonly StandardButton _goButton;
         private readonly StandardButton _favoriteButton;
         private readonly BrowserView _browserView;
+        private readonly FindBar _findBar;
 
         private int _lastStateRefreshTimestamp;
         private long _favoriteFeedbackStartUtcTicks;
         private bool _showFavoriteFeedback;
+
+        private BrowserTab _findTab;
+        private string _findUrl = string.Empty;
+        private string _findQuery = string.Empty;
+        private bool _findBarVisible;
+        private bool _findQueryDirty;
+        private int _findQueryDueTick;
+        private long _findRequestCounter;
+        private long _findResultId;
+        private int _findResultCount;
+        private int _findResultIndex;
+        private long _findShownResultId;
 
         public BrowserPanel(BrowserSession session, BrowserSettings settings) {
             this._session  = session ?? throw new ArgumentNullException(nameof(session));
@@ -91,21 +108,28 @@ namespace Browser {
                 Parent = this
             };
 
+            this._findBar = new FindBar {
+                Parent = this
+            };
+
             this.WireEvents();
         }
 
         private void WireEvents() {
             this._backButton.Click += (sender, args) => {
+                this.DismissFindBarForNavigation();
                 this._browserView.ReleaseKeyboardCapture();
                 this._session.GoBackAsync();
             };
 
             this._forwardButton.Click += (sender, args) => {
+                this.DismissFindBarForNavigation();
                 this._browserView.ReleaseKeyboardCapture();
                 this._session.GoForwardAsync();
             };
 
             this._reloadButton.Click += (sender, args) => {
+                this.DismissFindBarForNavigation();
                 this._browserView.ReleaseKeyboardCapture();
                 if (this._session.Status == BrowserSessionStatus.Running) {
                     this._session.ReloadOrStopAsync();
@@ -117,6 +141,8 @@ namespace Browser {
             this._goButton.Click += (sender, args) => this.NavigateFromAddressBar();
 
             this._favoriteButton.Click += (sender, args) => {
+                this.DismissFindBarForNavigation();
+
                 BrowserTab active = this._session.ActiveTab;
                 if (!FavoritesHelper.AddCurrentPage(this._settings, active)) return;
 
@@ -135,38 +161,69 @@ namespace Browser {
 
             this._addressBar.InputFocusChanged += (sender, args) => {
                 if (args.Value) {
+                    this.CloseFindBar(clearHighlights: true, focusPage: false);
                     this._browserView.ReleaseKeyboardCapture();
                     this.SelectAllAddressBarText();
                 }
             };
 
             this._tabStrip.TabSelected += (sender, args) => {
+                this.DismissFindBarForNavigation();
                 this._browserView.ReleaseKeyboardCapture();
                 this._session.SelectTabAsync(args.Value);
             };
 
             this._tabStrip.TabClosed += (sender, args) => {
+                this.DismissFindBarForNavigation();
                 this._browserView.ReleaseKeyboardCapture();
                 this._session.CloseTabAsync(args.Value);
             };
 
-            this._tabStrip.NewTabRequested += (sender, args) => this._session.NewTabAsync();
+            this._tabStrip.NewTabRequested += (sender, args) => {
+                this.DismissFindBarForNavigation();
+                this._session.NewTabAsync();
+            };
 
             this._browserView.FocusAddressBarRequested += (sender, args) => this.FocusAddressBar();
-            this._browserView.BackRequested          += (sender, args) => this._session.GoBackAsync();
-            this._browserView.ForwardRequested       += (sender, args) => this._session.GoForwardAsync();
-            this._browserView.ReloadRequested        += (sender, args) => this._session.ReloadOrStopAsync();
-            this._browserView.NewTabRequested        += (sender, args) => this._session.NewTabAsync();
-            this._browserView.CloseTabRequested      += (sender, args) => {
+            this._browserView.FindRequested            += (sender, args) => this.ShowFindBar();
+            this._browserView.BackRequested            += (sender, args) => {
+                this.DismissFindBarForNavigation();
+                this._session.GoBackAsync();
+            };
+            this._browserView.ForwardRequested         += (sender, args) => {
+                this.DismissFindBarForNavigation();
+                this._session.GoForwardAsync();
+            };
+            this._browserView.ReloadRequested          += (sender, args) => {
+                this.DismissFindBarForNavigation();
+                this._session.ReloadOrStopAsync();
+            };
+            this._browserView.NewTabRequested          += (sender, args) => {
+                this.DismissFindBarForNavigation();
+                this._session.NewTabAsync();
+            };
+            this._browserView.CloseTabRequested        += (sender, args) => {
+                this.DismissFindBarForNavigation();
                 BrowserTab active = this._session.ActiveTab;
                 if (active != null) {
                     this._session.CloseTabAsync(active);
                 }
             };
-            this._browserView.SwitchTabRequested += (sender, args) => this._session.SelectRelativeTabAsync(args.Value);
+            this._browserView.SwitchTabRequested       += (sender, args) => {
+                this.DismissFindBarForNavigation();
+                this._session.SelectRelativeTabAsync(args.Value);
+            };
+
+            this._findBar.QueryChanged      += (sender, args) => this.OnFindQueryChanged();
+            this._findBar.NextRequested     += (sender, args) => this.MoveFindSelection(forward: true);
+            this._findBar.PreviousRequested += (sender, args) => this.MoveFindSelection(forward: false);
+            this._findBar.CloseRequested    += (sender, args) => this.CloseFindBar(clearHighlights: true, focusPage: true);
+
+            GameService.Input.Keyboard.KeyPressed += this.OnGlobalKeyPressed;
         }
 
         private void FocusAddressBar() {
+            this.CloseFindBar(clearHighlights: true, focusPage: false);
             this._browserView.ReleaseKeyboardCapture();
             this._addressBar.Focused = true;
             this.SelectAllAddressBarText();
@@ -181,6 +238,7 @@ namespace Browser {
 
         private void NavigateFromAddressBar() {
             string text = this._addressBar.Text;
+            this.DismissFindBarForNavigation();
             this._browserView.ReleaseKeyboardCapture();
             this._addressBar.Focused = false;
 
@@ -197,6 +255,7 @@ namespace Browser {
         /// window is hidden or the Browser sidebar tab is left.
         /// </summary>
         public void ReleaseInputCapture() {
+            this.CloseFindBar(clearHighlights: true, focusPage: false);
             this._browserView?.ReleaseKeyboardCapture();
             if (this._addressBar != null) {
                 this._addressBar.Focused = false;
@@ -217,6 +276,7 @@ namespace Browser {
 
             this.LayoutChildren();
             this.UpdateUiState();
+            this.UpdateFindState();
 
             if (this._showFavoriteFeedback) {
                 double elapsedMs = (DateTime.UtcNow.Ticks - this._favoriteFeedbackStartUtcTicks) / (double)TimeSpan.TicksPerMillisecond;
@@ -300,6 +360,8 @@ namespace Browser {
             int viewY = toolbarY + 30;
             this._browserView.Location = new Point(0, viewY);
             this._browserView.Size     = new Point(width, Math.Max(64, height - viewY));
+
+            this._findBar.Location = new Point(Math.Max(8, width - FindBar.BarWidth - 12), viewY + 10);
         }
 
         private void UpdateUiState() {
@@ -354,7 +416,148 @@ namespace Browser {
             }
         }
 
+        private void ShowFindBar() {
+            this._browserView.ReleaseKeyboardCapture();
+
+            this._findTab       = this._session.ActiveTab;
+            this._findUrl       = this._findTab?.Url ?? string.Empty;
+            this._findBarVisible = true;
+            this._findBar.ShowBar();
+            this.LayoutChildren();
+
+            this._findQuery      = this._findBar.Query;
+            this._findQueryDirty = false;
+            this._findBar.FocusInput(selectAll: true);
+
+            if (!string.IsNullOrEmpty(this._findQuery)) {
+                this._findBar.SetStatus("...", false);
+                this.RequestFind(this._findQuery, forward: true, restart: true);
+            } else {
+                this._findBar.SetStatus(string.Empty, false);
+            }
+        }
+
+        private void CloseFindBar(bool clearHighlights, bool focusPage) {
+            if (!this._findBarVisible) return;
+
+            this._findBarVisible  = false;
+            this._findQueryDirty  = false;
+            this._findTab         = null;
+            this._findUrl         = string.Empty;
+            this._findBar.HideBar();
+
+            if (clearHighlights) {
+                this.RequestFind(string.Empty, forward: true, restart: true);
+            }
+
+            if (focusPage) {
+                this._browserView.CaptureKeyboard();
+            }
+        }
+
+        private void DismissFindBarForNavigation() {
+            this.CloseFindBar(clearHighlights: true, focusPage: false);
+        }
+
+        private void OnFindQueryChanged() {
+            if (!this._findBarVisible) return;
+
+            this._findQuery = this._findBar.Query;
+
+            if (string.IsNullOrEmpty(this._findQuery)) {
+                this._findQueryDirty = false;
+                this._findBar.SetStatus(string.Empty, false);
+                this.RequestFind(string.Empty, forward: true, restart: true);
+            } else {
+                this._findQueryDirty = true;
+                this._findQueryDueTick = unchecked(Environment.TickCount + FindDebounceMs);
+                this._findBar.SetStatus("...", false);
+            }
+        }
+
+        private void MoveFindSelection(bool forward) {
+            if (!this._findBarVisible || string.IsNullOrEmpty(this._findQuery)) return;
+
+            this._findQueryDirty = false;
+            this.RequestFind(this._findQuery, forward, restart: false);
+        }
+
+        private void RequestFind(string query, bool forward, bool restart) {
+            long requestId;
+            lock (this._findResultLock) {
+                requestId = ++this._findRequestCounter;
+            }
+
+            this._session.FindInPageAsync(query, forward, restart, (count, index) => {
+                lock (this._findResultLock) {
+                    if (requestId < this._findRequestCounter) return;
+
+                    this._findResultId    = requestId;
+                    this._findResultCount = count;
+                    this._findResultIndex = index;
+                }
+            });
+        }
+
+        private void UpdateFindState() {
+            if (!this._findBarVisible) return;
+
+            BrowserTab active = this._session.ActiveTab;
+            if (this._findTab != null
+                && active != null
+                && (!ReferenceEquals(active, this._findTab)
+                    || !string.Equals(active.Url ?? string.Empty, this._findUrl, StringComparison.Ordinal))) {
+                this.CloseFindBar(clearHighlights: true, focusPage: false);
+                return;
+            }
+
+            int now = Environment.TickCount;
+            if (this._findQueryDirty && unchecked(now - this._findQueryDueTick) >= 0) {
+                this._findQueryDirty = false;
+                this.RequestFind(this._findQuery, forward: true, restart: true);
+            }
+
+            long resultId;
+            int count;
+            int index;
+            lock (this._findResultLock) {
+                resultId = this._findResultId;
+                count    = this._findResultCount;
+                index    = this._findResultIndex;
+            }
+
+            if (resultId == this._findShownResultId) return;
+            this._findShownResultId = resultId;
+
+            if (string.IsNullOrEmpty(this._findQuery)) {
+                this._findBar.SetStatus(string.Empty, false);
+            } else if (count <= 0) {
+                this._findBar.SetStatus("0/0", false);
+            } else {
+                int displayIndex = Math.Max(0, Math.Min(index, count - 1));
+                this._findBar.SetStatus((displayIndex + 1).ToString() + "/" + count.ToString(), true);
+            }
+        }
+
+        private void OnGlobalKeyPressed(object sender, KeyboardEventArgs e) {
+            if (!this._findBarVisible || e == null) return;
+
+            if (e.Key == Keys.Escape) {
+                this.CloseFindBar(clearHighlights: true, focusPage: true);
+                return;
+            }
+
+            if (e.Key == Keys.F && this._findBar.IsInputFocused) {
+                KeyboardState state = GameService.Input.Keyboard.State;
+                bool ctrl = state.IsKeyDown(Keys.LeftControl) || state.IsKeyDown(Keys.RightControl);
+                if (ctrl) {
+                    this._findBar.FocusInput(selectAll: true);
+                }
+            }
+        }
+
         protected override void DisposeControl() {
+            GameService.Input.Keyboard.KeyPressed -= this.OnGlobalKeyPressed;
             this.ReleaseInputCapture();
             base.DisposeControl();
         }

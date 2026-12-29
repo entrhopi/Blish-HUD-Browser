@@ -61,6 +61,7 @@ namespace Browser {
         private int _lastResizeTimestamp;
 
         public event EventHandler FocusAddressBarRequested;
+        public event EventHandler FindRequested;
         public event EventHandler BackRequested;
         public event EventHandler ForwardRequested;
         public event EventHandler ReloadRequested;
@@ -209,6 +210,9 @@ namespace Browser {
                         return;
                     case Keys.R:
                         this.ReloadRequested?.Invoke(this, EventArgs.Empty);
+                        return;
+                    case Keys.F:
+                        this.FindRequested?.Invoke(this, EventArgs.Empty);
                         return;
                 }
             }

@@ -8,6 +8,7 @@ using System.Management;
 using System.Threading;
 using System.Threading.Tasks;
 using Blish_HUD;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using PuppeteerSharp;
 
@@ -1137,6 +1138,144 @@ namespace Browser {
         public Task SendCdpInputAsync(BrowserTab tab, string method, object parameters) {
             if (tab == null || tab.IsClosed) return Task.CompletedTask;
             return tab.Cdp.SendAsync(method, parameters);
+        }
+
+        private const string FindInPageScript = @"(() => {
+  const query = __QUERY__;
+  const direction = __DIRECTION__;
+  const restart = __RESTART__;
+  const state = window.__magitechFind || (window.__magitechFind = { ranges: [], index: -1, query: null });
+  try {
+    if (!query) {
+      if (window.CSS && CSS.highlights) {
+        CSS.highlights.delete('magitech-find-all');
+        CSS.highlights.delete('magitech-find-current');
+      }
+      state.ranges = [];
+      state.index = -1;
+      state.query = '';
+      return { count: 0, index: -1 };
+    }
+
+    if (restart || state.query !== query || !state.ranges || state.ranges.length === 0) {
+      if (!document.getElementById('magitech-find-style')) {
+        const style = document.createElement('style');
+        style.id = 'magitech-find-style';
+        style.textContent = '::highlight(magitech-find-all){background-color:#ffd76a;color:#111;}::highlight(magitech-find-current){background-color:#ff9d2e;color:#111;}';
+        (document.head || document.documentElement).appendChild(style);
+      }
+
+      const ranges = [];
+      const needle = query.toLowerCase();
+      const maxMatches = 2000;
+      const root = document.body || document.documentElement;
+      if (root) {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+          acceptNode(node) {
+            if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+            const parent = node.parentElement;
+            if (!parent) return NodeFilter.FILTER_REJECT;
+            if (parent.getClientRects().length === 0) return NodeFilter.FILTER_REJECT;
+            const tag = parent.tagName;
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEXTAREA') return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        });
+
+        let node;
+        while ((node = walker.nextNode()) && ranges.length < maxMatches) {
+          const haystack = node.nodeValue.toLowerCase();
+          let offset = 0;
+          while (ranges.length < maxMatches) {
+            const at = haystack.indexOf(needle, offset);
+            if (at < 0) break;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + query.length);
+            ranges.push(range);
+            offset = at + Math.max(1, needle.length);
+          }
+        }
+      }
+
+      state.ranges = ranges;
+      state.query = query;
+      state.index = ranges.length > 0 ? (direction >= 0 ? 0 : ranges.length - 1) : -1;
+
+      if (window.CSS && CSS.highlights && typeof Highlight !== 'undefined') {
+        CSS.highlights.set('magitech-find-all', new Highlight(...ranges));
+      }
+    } else {
+      const total = state.ranges.length;
+      state.index = total > 0 ? (state.index + direction + total) % total : -1;
+    }
+
+    const count = state.ranges.length;
+    if (count > 0 && state.index >= 0) {
+      const range = state.ranges[state.index];
+      if (window.CSS && CSS.highlights && typeof Highlight !== 'undefined') {
+        CSS.highlights.set('magitech-find-current', new Highlight(range));
+      }
+
+      const container = range.startContainer;
+      const element = container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement;
+      if (element && element.scrollIntoView) {
+        element.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+    } else if (window.CSS && CSS.highlights) {
+      CSS.highlights.delete('magitech-find-current');
+    }
+
+    return { count: count, index: state.index };
+  } catch (error) {
+    return { count: 0, index: -1, error: String(error) };
+  }
+})()";
+
+        /// <summary>
+        /// Highlights and navigates text matches in the active tab using CSS Custom Highlight API.
+        /// The callback receives the total match count and the zero-based current match index.
+        /// </summary>
+        public void FindInPageAsync(string query, bool forward, bool restart, Action<int, int> completed) {
+            if (this._disposed) {
+                completed?.Invoke(0, -1);
+                return;
+            }
+
+            BrowserTab tab = this._activeTab;
+            if (tab == null) {
+                completed?.Invoke(0, -1);
+                return;
+            }
+
+            this.Enqueue(async () => {
+                int count = 0;
+                int index = -1;
+
+                if (!tab.IsClosed && this._browser != null) {
+                    try {
+                        string expression = FindInPageScript
+                            .Replace("__QUERY__", JsonConvert.SerializeObject(query ?? string.Empty))
+                            .Replace("__DIRECTION__", forward ? "1" : "-1")
+                            .Replace("__RESTART__", restart ? "true" : "false");
+
+                        JObject response = await tab.Cdp.SendAsync<JObject>("Runtime.evaluate", new {
+                            expression    = expression,
+                            returnByValue = true
+                        }).ConfigureAwait(false);
+
+                        JObject value = response?["result"]?["value"] as JObject;
+                        if (value != null) {
+                            count = value.Value<int?>("count") ?? 0;
+                            index = value.Value<int?>("index") ?? -1;
+                        }
+                    } catch (Exception ex) {
+                        Logger.Debug(ex, "Find in page failed.");
+                    }
+                }
+
+                completed?.Invoke(count, index);
+            });
         }
 
         #endregion
