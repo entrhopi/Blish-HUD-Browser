@@ -36,9 +36,7 @@ namespace Browser {
         private AdminBlockedWindow _blockedWindow;
         private CornerIcon _cornerIcon;
         private Texture2D _iconTexture;
-        private Texture2D _iconHoverTexture;
         private Texture2D _emblemTexture;
-        private Texture2D _tabIconTexture;
         private Texture2D _favoritesIconTexture;
         private KeyBinding _boundToggleKeybind;
         private bool _uiCreated;
@@ -98,18 +96,17 @@ namespace Browser {
             if (this._uiCreated) return;
             this._uiCreated = true;
 
-            this._iconTexture      = this.ContentsManager.GetTexture("browser-icon.png");
-            this._iconHoverTexture = this.ContentsManager.GetTexture("browser-icon-hover.png", this._iconTexture);
+            // One 32x32 beige wireframe globe is shared by the corner icon and browser tab icon.
+            this._iconTexture      = this.ContentsManager.GetTexture("browser-tab-icon.png");
             this._emblemTexture    = this.ContentsManager.GetTexture("browser-emblem.png", this._iconTexture);
-            this._tabIconTexture   = this.ContentsManager.GetTexture("browser-tab-icon.png", this._iconTexture);
-            this._favoritesIconTexture = this.ContentsManager.GetTexture("browser-favorites-icon.png", this._tabIconTexture);
+            this._favoritesIconTexture = this.ContentsManager.GetTexture("browser-favorites-icon.png", this._iconTexture);
 
             if (AdminPrivileges.IsElevated) {
                 this._blockedWindow = new AdminBlockedWindow(this._emblemTexture) {
                     Parent = GameService.Graphics.SpriteScreen
                 };
 
-                this._cornerIcon = new CornerIcon(this._iconTexture, this._iconHoverTexture, "Magitech Browser") {
+                this._cornerIcon = new CornerIcon(this._iconTexture, this._iconTexture, "Magitech Browser") {
                     Priority = 1337
                 };
                 this._cornerIcon.Click += this.OnCornerIconClick;
@@ -125,11 +122,11 @@ namespace Browser {
             string profileDirectory = Path.Combine(dataDirectory, "profile");
             this._session = new BrowserSession(this._settings, profileDirectory);
 
-            this._window = new BrowserWindow(this._settings, this._session, this._emblemTexture, this._tabIconTexture, this._favoritesIconTexture) {
+            this._window = new BrowserWindow(this._settings, this._session, this._emblemTexture, this._iconTexture, this._favoritesIconTexture) {
                 Parent = GameService.Graphics.SpriteScreen
             };
 
-            this._cornerIcon = new CornerIcon(this._iconTexture, this._iconHoverTexture, "Magitech Browser") {
+            this._cornerIcon = new CornerIcon(this._iconTexture, this._iconTexture, "Magitech Browser") {
                 Priority = 1337
             };
 
@@ -234,42 +231,23 @@ namespace Browser {
 
             if (this._emblemTexture != null
                 && !ReferenceEquals(this._emblemTexture, ContentService.Textures.Error)
-                && !ReferenceEquals(this._emblemTexture, this._iconTexture)
-                && !ReferenceEquals(this._emblemTexture, this._iconHoverTexture)) {
+                && !ReferenceEquals(this._emblemTexture, this._iconTexture)) {
                 this._emblemTexture.Dispose();
-            }
-
-            if (this._tabIconTexture != null
-                && !ReferenceEquals(this._tabIconTexture, ContentService.Textures.Error)
-                && !ReferenceEquals(this._tabIconTexture, this._iconTexture)
-                && !ReferenceEquals(this._tabIconTexture, this._iconHoverTexture)
-                && !ReferenceEquals(this._tabIconTexture, this._emblemTexture)) {
-                this._tabIconTexture.Dispose();
             }
 
             if (this._favoritesIconTexture != null
                 && !ReferenceEquals(this._favoritesIconTexture, ContentService.Textures.Error)
                 && !ReferenceEquals(this._favoritesIconTexture, this._iconTexture)
-                && !ReferenceEquals(this._favoritesIconTexture, this._iconHoverTexture)
-                && !ReferenceEquals(this._favoritesIconTexture, this._emblemTexture)
-                && !ReferenceEquals(this._favoritesIconTexture, this._tabIconTexture)) {
+                && !ReferenceEquals(this._favoritesIconTexture, this._emblemTexture)) {
                 this._favoritesIconTexture.Dispose();
-            }
-
-            if (this._iconHoverTexture != null
-                && !ReferenceEquals(this._iconHoverTexture, ContentService.Textures.Error)
-                && !ReferenceEquals(this._iconHoverTexture, this._iconTexture)) {
-                this._iconHoverTexture.Dispose();
             }
 
             if (this._iconTexture != null && !ReferenceEquals(this._iconTexture, ContentService.Textures.Error)) {
                 this._iconTexture.Dispose();
             }
 
-            this._tabIconTexture   = null;
             this._favoritesIconTexture = null;
             this._emblemTexture    = null;
-            this._iconHoverTexture = null;
             this._iconTexture      = null;
             this._uiCreated        = false;
 

@@ -28,10 +28,9 @@ BGRX pixels without a channel swizzle.
 - Corner icon and configurable hotkey (default `Ctrl+Shift+O`) to toggle the window
 - Pauses the browser when the window is closed to keep memory usage low
 
-The corner icon and sidebar tab icon use Guild Wars 2 UI texture `156035` (the
-beige painted globe with ink splatter). The corner icon uses a center 80×80 crop
-to trim the excess transparent padding and the sidebar tab icon is a 32×32
-downscale of the center 96×96 crop. The Favorites tab uses a beige-tinted 32×32
+The corner icon and Browser sidebar tab icon share the same 32×32 beige
+wireframe globe texture (`browser-tab-icon.png`) from the Magitech Browser
+icon. The Favorites tab uses a beige-tinted 32×32
 version of the Guild Wars 2 heart icon `156627`
 (`browser-favorites-icon.png`) so it matches the other sidebar icons. The
 titlebar emblem is the custom Magitech Browser icon
