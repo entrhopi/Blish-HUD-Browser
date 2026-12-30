@@ -55,6 +55,8 @@ namespace Browser {
         private bool _showZoomIndicator;
         private int _zoomIndicatorStartTick;
 
+        public event EventHandler CloseWindowRequested;
+
         public BrowserPanel(BrowserSession session, BrowserSettings settings) {
             this._session  = session ?? throw new ArgumentNullException(nameof(session));
             this._settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -206,6 +208,10 @@ namespace Browser {
                 this.DismissFindBarForNavigation();
                 this._session.NewTabAsync();
             };
+            this._browserView.ReopenClosedTabRequested += (sender, args) => {
+                this.DismissFindBarForNavigation();
+                this._session.ReopenClosedTabAsync();
+            };
             this._browserView.CloseTabRequested        += (sender, args) => {
                 this.DismissFindBarForNavigation();
                 BrowserTab active = this._session.ActiveTab;
@@ -213,6 +219,7 @@ namespace Browser {
                     this._session.CloseTabAsync(active);
                 }
             };
+            this._browserView.CloseWindowRequested     += (sender, args) => this.CloseWindowRequested?.Invoke(this, EventArgs.Empty);
             this._browserView.SwitchTabRequested       += (sender, args) => {
                 this.DismissFindBarForNavigation();
                 this._session.SelectRelativeTabAsync(args.Value);

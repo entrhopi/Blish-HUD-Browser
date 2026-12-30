@@ -67,7 +67,9 @@ namespace Browser {
         public event EventHandler ForwardRequested;
         public event EventHandler ReloadRequested;
         public event EventHandler NewTabRequested;
+        public event EventHandler ReopenClosedTabRequested;
         public event EventHandler CloseTabRequested;
+        public event EventHandler CloseWindowRequested;
         public event EventHandler<ValueEventArgs<int>> SwitchTabRequested;
 
         public bool IsKeyboardCaptured => this._keyboardCaptured;
@@ -201,10 +203,18 @@ namespace Browser {
                         this.FocusAddressBarRequested?.Invoke(this, EventArgs.Empty);
                         return;
                     case Keys.T:
-                        this.NewTabRequested?.Invoke(this, EventArgs.Empty);
+                        if (shift) {
+                            this.ReopenClosedTabRequested?.Invoke(this, EventArgs.Empty);
+                        } else {
+                            this.NewTabRequested?.Invoke(this, EventArgs.Empty);
+                        }
                         return;
                     case Keys.W:
-                        this.CloseTabRequested?.Invoke(this, EventArgs.Empty);
+                        if (shift) {
+                            this.CloseWindowRequested?.Invoke(this, EventArgs.Empty);
+                        } else {
+                            this.CloseTabRequested?.Invoke(this, EventArgs.Empty);
+                        }
                         return;
                     case Keys.Tab:
                         this.SwitchTabRequested?.Invoke(this, new ValueEventArgs<int>(shift ? -1 : 1));

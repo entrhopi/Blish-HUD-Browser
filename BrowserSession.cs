@@ -35,12 +35,30 @@ namespace Browser {
 
         private const int MinViewportDimension = 64;
         private const int MaxViewportDimension = 4096;
+        private const int MaxClosedTabs = 25;
+
+        private sealed class ClosedTabEntry {
+
+            public readonly string Url;
+            public readonly string Title;
+            public readonly double ZoomFactor;
+
+            public ClosedTabEntry(string url, string title, double zoomFactor) {
+                this.Url        = url;
+                this.Title      = title;
+                this.ZoomFactor = zoomFactor;
+            }
+
+        }
 
         private readonly BrowserSettings _settings;
         private readonly string _profileDirectory;
         private readonly object _lifecycleLock = new object();
         private readonly object _tabsLock = new object();
         private readonly List<BrowserTab> _tabs = new List<BrowserTab>();
+        private readonly List<ClosedTabEntry> _closedTabs = new List<ClosedTabEntry>();
+
+        private BrowserTab _autoStartTab;
 
         private readonly BlockingCollection<WorkItem> _commands = new BlockingCollection<WorkItem>();
         private readonly Task _commandWorker;
@@ -215,6 +233,7 @@ namespace Browser {
             }
 
             this._activeTab = null;
+            this._autoStartTab = null;
 
             foreach (BrowserTab tab in tabs) {
                 tab.IsClosed = true;
@@ -506,7 +525,7 @@ namespace Browser {
 
         #region Tabs
 
-        private async Task<BrowserTab> CreateTabCoreAsync(string url, bool select) {
+        private async Task<BrowserTab> CreateTabCoreAsync(string url, bool select, double zoomFactor = 1.0, string initialTitle = null) {
             if (this._browser == null) return null;
 
             IPage page = await this._browser.NewPageAsync().ConfigureAwait(false);
@@ -520,6 +539,13 @@ namespace Browser {
             }
 
             var tab = this.RegisterTab(page);
+            if (!string.IsNullOrWhiteSpace(initialTitle)) {
+                tab.Title = initialTitle;
+            }
+            tab.ZoomFactor = zoomFactor;
+            if (Math.Abs(zoomFactor - 1.0) > 0.001) {
+                tab.ZoomNeedsApply = true;
+            }
 
             if (select) {
                 await this.SelectTabCoreAsync(tab).ConfigureAwait(false);
@@ -609,6 +635,62 @@ namespace Browser {
             tab.Touch();
         }
 
+        private void RememberClosedTab(BrowserTab tab) {
+            if (tab == null) return;
+
+            string url = tab.Url;
+            if (string.IsNullOrWhiteSpace(url)) {
+                url = this._settings.GetStartPage();
+            }
+
+            this._closedTabs.Add(new ClosedTabEntry(url, tab.Title, tab.ZoomFactor));
+            if (this._closedTabs.Count > MaxClosedTabs) {
+                this._closedTabs.RemoveAt(0);
+            }
+        }
+
+        private void ClearAutoStartTab(BrowserTab tab) {
+            if (ReferenceEquals(this._autoStartTab, tab)) {
+                this._autoStartTab = null;
+            }
+        }
+
+        private async Task ReopenClosedTabCoreAsync() {
+            if (this._browser == null) return;
+            if (this._closedTabs.Count == 0) return;
+
+            if (this.TabCount >= MaxTabs) {
+                Logger.Info("Maximum tab count ({count}) reached.", MaxTabs);
+                return;
+            }
+
+            ClosedTabEntry entry = this._closedTabs[this._closedTabs.Count - 1];
+
+            BrowserTab replacement = this._autoStartTab;
+            if (replacement != null
+                && !replacement.IsClosed
+                && this.TabCount == 1
+                && ReferenceEquals(this._activeTab, replacement)
+                && string.Equals(replacement.Url, this._settings.GetStartPage(), StringComparison.OrdinalIgnoreCase)) {
+                this._closedTabs.RemoveAt(this._closedTabs.Count - 1);
+                this._autoStartTab = null;
+
+                replacement.Title = !string.IsNullOrWhiteSpace(entry.Title) ? entry.Title : "New Tab";
+                replacement.ZoomFactor = entry.ZoomFactor;
+                replacement.ZoomNeedsApply = Math.Abs(entry.ZoomFactor - 1.0) > 0.001;
+                replacement.Touch();
+
+                await this.NavigateTabCoreAsync(replacement, entry.Url).ConfigureAwait(false);
+                return;
+            }
+
+            this._autoStartTab = null;
+            BrowserTab restored = await this.CreateTabCoreAsync(entry.Url, select: true, zoomFactor: entry.ZoomFactor, initialTitle: entry.Title).ConfigureAwait(false);
+            if (restored != null) {
+                this._closedTabs.RemoveAt(this._closedTabs.Count - 1);
+            }
+        }
+
         private async Task CloseTabCoreAsync(BrowserTab tab) {
             if (tab == null || tab.IsClosed) return;
 
@@ -619,6 +701,8 @@ namespace Browser {
                 index = this._tabs.IndexOf(tab);
             }
 
+            this.RememberClosedTab(tab);
+            this.ClearAutoStartTab(tab);
             tab.IsClosed = true;
 
             if (wasActive) {
@@ -659,7 +743,7 @@ namespace Browser {
                 if (next != null) {
                     await this.SelectTabCoreAsync(next).ConfigureAwait(false);
                 } else {
-                    await this.CreateTabCoreAsync(this._settings.GetStartPage(), select: true).ConfigureAwait(false);
+                    this._autoStartTab = await this.CreateTabCoreAsync(this._settings.GetStartPage(), select: true).ConfigureAwait(false);
                 }
             }
         }
@@ -679,6 +763,7 @@ namespace Browser {
                 index = this._tabs.IndexOf(tab);
             }
 
+            this.ClearAutoStartTab(tab);
             tab.IsClosed = true;
 
             if (wasActive) {
@@ -704,7 +789,7 @@ namespace Browser {
                 if (next != null) {
                     await this.SelectTabCoreAsync(next).ConfigureAwait(false);
                 } else {
-                    await this.CreateTabCoreAsync(this._settings.GetStartPage(), select: true).ConfigureAwait(false);
+                    this._autoStartTab = await this.CreateTabCoreAsync(this._settings.GetStartPage(), select: true).ConfigureAwait(false);
                 }
             }
         }
@@ -864,6 +949,7 @@ namespace Browser {
             if (tab == null || tab.IsClosed) {
                 await this.CreateTabCoreAsync(url, select: true).ConfigureAwait(false);
             } else {
+                this.ClearAutoStartTab(tab);
                 await this.NavigateTabCoreAsync(tab, url).ConfigureAwait(false);
             }
         }
@@ -895,6 +981,8 @@ namespace Browser {
                 BrowserTab tab = this._activeTab;
                 if (tab == null || tab.IsClosed) return;
 
+                this.ClearAutoStartTab(tab);
+
                 try {
                     JObject history = await tab.Cdp.SendAsync<JObject>("Page.getNavigationHistory").ConfigureAwait(false);
                     int index = history.Value<int?>("currentIndex") ?? 0;
@@ -918,6 +1006,8 @@ namespace Browser {
             return this.Enqueue(async () => {
                 BrowserTab tab = this._activeTab;
                 if (tab == null || tab.IsClosed) return;
+
+                this.ClearAutoStartTab(tab);
 
                 try {
                     JObject history = await tab.Cdp.SendAsync<JObject>("Page.getNavigationHistory").ConfigureAwait(false);
@@ -984,6 +1074,14 @@ namespace Browser {
 
         public Task CloseTabAsync(BrowserTab tab) {
             return this.Enqueue(() => this.CloseTabCoreAsync(tab));
+        }
+
+        public Task ReopenClosedTabAsync() {
+            if (this._status == BrowserSessionStatus.Running || this._status == BrowserSessionStatus.Starting) {
+                return this.Enqueue(() => this.ReopenClosedTabCoreAsync());
+            }
+
+            return Task.CompletedTask;
         }
 
         /// <summary>

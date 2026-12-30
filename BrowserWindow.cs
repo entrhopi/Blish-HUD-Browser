@@ -127,7 +127,21 @@ namespace Browser {
         }
 
         private void OnBrowserPanelChanged(BrowserPanel panel) {
+            if (this._browserPanel != null) {
+                this._browserPanel.CloseWindowRequested -= this.OnBrowserPanelCloseWindowRequested;
+            }
+
             this._browserPanel = panel;
+
+            if (this._browserPanel != null) {
+                this._browserPanel.CloseWindowRequested += this.OnBrowserPanelCloseWindowRequested;
+            }
+        }
+
+        private void OnBrowserPanelCloseWindowRequested(object sender, EventArgs e) {
+            if (this.CanClose) {
+                this.Hide();
+            }
         }
 
         private void OpenFavoriteInNewTab(string url) {
@@ -307,6 +321,9 @@ namespace Browser {
         }
 
         protected override void DisposeControl() {
+            if (this._browserPanel != null) {
+                this._browserPanel.CloseWindowRequested -= this.OnBrowserPanelCloseWindowRequested;
+            }
             this._browserPanel?.ReleaseInputCapture();
             this._emblemPlaceholder?.Dispose();
             this._emblemPlaceholder = null;

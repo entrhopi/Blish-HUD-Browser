@@ -131,7 +131,9 @@ all settings on that tab to their defaults; saved favorites are kept.
 - **Ctrl+L** focuses and selects the address bar (clicking the unfocused address
   bar also selects all of its text), **Enter** navigates, **F5 / Ctrl+R**
   reloads, **Alt+Left / Alt+Right** go back/forward, **Ctrl+T** opens a new tab,
-  **Ctrl+W** closes the active tab, **Ctrl+Tab / Ctrl+Shift+Tab** switch tabs.
+  **Ctrl+Shift+T** reopens the most recently closed tab, **Ctrl+W** closes the
+  active tab, **Ctrl+Shift+W** closes the window, and
+  **Ctrl+Tab / Ctrl+Shift+Tab** switch tabs.
 - **Ctrl+F** opens the in-page find bar. Type to highlight matches, use
   **Enter / Shift+Enter** or **Prev / Next** to move through results, and
   **Escape** or **X** to close it.
