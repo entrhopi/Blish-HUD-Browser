@@ -60,18 +60,6 @@ namespace Browser {
         private bool _resizePending;
         private int _lastResizeTimestamp;
 
-        public event EventHandler FocusAddressBarRequested;
-        public event EventHandler FindRequested;
-        public event EventHandler<ValueEventArgs<int>> ZoomRequested;
-        public event EventHandler BackRequested;
-        public event EventHandler ForwardRequested;
-        public event EventHandler ReloadRequested;
-        public event EventHandler NewTabRequested;
-        public event EventHandler ReopenClosedTabRequested;
-        public event EventHandler CloseTabRequested;
-        public event EventHandler CloseWindowRequested;
-        public event EventHandler<ValueEventArgs<int>> SwitchTabRequested;
-
         public bool IsKeyboardCaptured => this._keyboardCaptured;
 
         public BrowserView(BrowserSession session) {
@@ -196,69 +184,9 @@ namespace Browser {
             bool alt   = (modifiers & 1) != 0;
             bool shift = (modifiers & 8) != 0;
 
-            // Browser-level shortcuts (not forwarded to the page).
-            if (ctrl && !alt) {
-                switch (key) {
-                    case Keys.L:
-                        this.FocusAddressBarRequested?.Invoke(this, EventArgs.Empty);
-                        return;
-                    case Keys.T:
-                        if (shift) {
-                            this.ReopenClosedTabRequested?.Invoke(this, EventArgs.Empty);
-                        } else {
-                            this.NewTabRequested?.Invoke(this, EventArgs.Empty);
-                        }
-                        return;
-                    case Keys.W:
-                        if (shift) {
-                            this.CloseWindowRequested?.Invoke(this, EventArgs.Empty);
-                        } else {
-                            this.CloseTabRequested?.Invoke(this, EventArgs.Empty);
-                        }
-                        return;
-                    case Keys.Tab:
-                        this.SwitchTabRequested?.Invoke(this, new ValueEventArgs<int>(shift ? -1 : 1));
-                        return;
-                    case Keys.R:
-                        this.ReloadRequested?.Invoke(this, EventArgs.Empty);
-                        return;
-                    case Keys.F:
-                        this.FindRequested?.Invoke(this, EventArgs.Empty);
-                        return;
-                    case Keys.OemPlus:
-                    case Keys.Add:
-                        this.ZoomRequested?.Invoke(this, new ValueEventArgs<int>(1));
-                        return;
-                    case Keys.OemMinus:
-                    case Keys.Subtract:
-                        this.ZoomRequested?.Invoke(this, new ValueEventArgs<int>(-1));
-                        return;
-                    case Keys.D0:
-                    case Keys.NumPad0:
-                        this.ZoomRequested?.Invoke(this, new ValueEventArgs<int>(0));
-                        return;
-                }
-            }
-
-            if (alt && !ctrl) {
-                if (key == Keys.Left) {
-                    this.BackRequested?.Invoke(this, EventArgs.Empty);
-                    return;
-                }
-
-                if (key == Keys.Right) {
-                    this.ForwardRequested?.Invoke(this, EventArgs.Empty);
-                    return;
-                }
-            }
-
-            if (key == Keys.F5) {
-                this.ReloadRequested?.Invoke(this, EventArgs.Empty);
-                return;
-            }
-
-            if (key == Keys.F6) {
-                this.FocusAddressBarRequested?.Invoke(this, EventArgs.Empty);
+            // Browser-level shortcuts are executed by the window so they also work when
+            // chrome or a text field has focus. Never forward them to the page.
+            if (BrowserShortcuts.Resolve(key, ctrl, alt, shift) != BrowserShortcut.None) {
                 return;
             }
 

@@ -2,8 +2,10 @@ using System;
 using Blish_HUD;
 using Blish_HUD.Content;
 using Blish_HUD.Controls;
+using Blish_HUD.Input;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 
 namespace Browser {
 
@@ -26,6 +28,10 @@ namespace Browser {
         private const int MinWindowWidth  = 760;
         private const int MinWindowHeight = 520;
 
+        // Prevents keys from leaking to Guild Wars 2 when focus is on non-text chrome
+        // (title bar, tab strip, toolbar) inside the browser window.
+        private static readonly Action<string> BlockTextInput = _ => { };
+
         private readonly BrowserSettings _settings;
         private readonly BrowserSession _session;
         private readonly Texture2D _emblemTexture;
@@ -35,6 +41,10 @@ namespace Browser {
         private readonly Tab _settingsTab;
 
         private BrowserPanel _browserPanel;
+        private BrowserShortcut _pendingShortcut = BrowserShortcut.None;
+        private bool _shortcutsActive;
+        private bool _passiveInputListenerActive;
+        private bool _preserveBrowserOnHide;
         private Point _initialLocation;
         private Point _lastScreenSize = Point.Zero;
 
@@ -87,6 +97,10 @@ namespace Browser {
             this.Tabs.Add(this._browserTab);
             this.Tabs.Add(this._favoritesTab);
             this.Tabs.Add(this._settingsTab);
+
+            GameService.Input.Mouse.LeftMouseButtonPressed  += this.OnGlobalMouseButtonPressed;
+            GameService.Input.Mouse.RightMouseButtonPressed += this.OnGlobalMouseButtonPressed;
+            GameService.Input.Keyboard.KeyPressed           += this.OnGlobalKeyPressed;
         }
 
         private static Texture2D CreateTransparentTexture() {
@@ -135,6 +149,12 @@ namespace Browser {
 
             if (this._browserPanel != null) {
                 this._browserPanel.CloseWindowRequested += this.OnBrowserPanelCloseWindowRequested;
+
+                if (this._pendingShortcut != BrowserShortcut.None && ReferenceEquals(this.SelectedTab, this._browserTab)) {
+                    BrowserShortcut pending = this._pendingShortcut;
+                    this._pendingShortcut = BrowserShortcut.None;
+                    this._browserPanel.HandleBrowserShortcut(pending);
+                }
             }
         }
 
@@ -144,11 +164,159 @@ namespace Browser {
             }
         }
 
+        private void OnGlobalMouseButtonPressed(object sender, MouseEventArgs e) {
+            if (!this.Visible) {
+                this._shortcutsActive = false;
+                this.ClearPassiveTextInputListener();
+                return;
+            }
+
+            this._shortcutsActive = this.IsPointerInsideWindow(GameService.Input.Mouse.Position);
+            this.UpdatePassiveTextInputListener();
+        }
+
+        private bool IsPointerInsideWindow(Point position) {
+            if (!this.Visible || !this.AbsoluteBounds.Contains(position)) return false;
+
+            Control active = GameService.Input.Mouse.ActiveControl;
+            if (active == null || ReferenceEquals(active, this)) return true;
+
+            foreach (Control ancestor in active.GetAncestors()) {
+                if (ReferenceEquals(ancestor, this)) return true;
+            }
+
+            return false;
+        }
+
+        private void OnGlobalKeyPressed(object sender, KeyboardEventArgs e) {
+            if (e == null || !this.Visible || !this._shortcutsActive || GameService.Overlay.InterfaceHidden) return;
+
+            KeyboardState state = GameService.Input.Keyboard.State;
+            bool ctrl  = state.IsKeyDown(Keys.LeftControl) || state.IsKeyDown(Keys.RightControl);
+            bool alt   = state.IsKeyDown(Keys.LeftAlt) || state.IsKeyDown(Keys.RightAlt);
+            bool shift = state.IsKeyDown(Keys.LeftShift) || state.IsKeyDown(Keys.RightShift);
+
+            BrowserShortcut shortcut = BrowserShortcuts.Resolve(e.Key, ctrl, alt, shift);
+            if (shortcut == BrowserShortcut.None) return;
+
+            if (this._browserPanel != null
+                && ReferenceEquals(this.SelectedTab, this._browserTab)
+                && this._browserPanel.HandleBrowserShortcut(shortcut)) {
+                return;
+            }
+
+            this.HandleWindowShortcut(shortcut);
+        }
+
+        private bool HandleWindowShortcut(BrowserShortcut shortcut) {
+            switch (shortcut) {
+                case BrowserShortcut.CloseWindow:
+                    if (this.CanClose) {
+                        this.Hide();
+                    }
+                    return true;
+                case BrowserShortcut.FocusAddressBar:
+                case BrowserShortcut.Find:
+                    this.SelectedTab = this._browserTab;
+                    this._pendingShortcut = shortcut;
+                    return true;
+                case BrowserShortcut.NewTab:
+                    this.SelectedTab = this._browserTab;
+                    this._session.NewTabAsync();
+                    return true;
+                case BrowserShortcut.ReopenClosedTab:
+                    this.SelectedTab = this._browserTab;
+                    this._session.ReopenClosedTabAsync();
+                    return true;
+                case BrowserShortcut.CloseTab: {
+                    this.SelectedTab = this._browserTab;
+                    BrowserTab active = this._session.ActiveTab;
+                    if (active != null) {
+                        this._session.CloseTabAsync(active);
+                    }
+                    return true;
+                }
+                case BrowserShortcut.NextTab:
+                    this.SelectedTab = this._browserTab;
+                    this._session.SelectRelativeTabAsync(1);
+                    return true;
+                case BrowserShortcut.PreviousTab:
+                    this.SelectedTab = this._browserTab;
+                    this._session.SelectRelativeTabAsync(-1);
+                    return true;
+                case BrowserShortcut.Reload:
+                    this.SelectedTab = this._browserTab;
+                    this._session.ReloadOrStopAsync();
+                    return true;
+                case BrowserShortcut.Back:
+                    this.SelectedTab = this._browserTab;
+                    this._session.GoBackAsync();
+                    return true;
+                case BrowserShortcut.Forward:
+                    this.SelectedTab = this._browserTab;
+                    this._session.GoForwardAsync();
+                    return true;
+                case BrowserShortcut.ZoomIn:
+                    this.SelectedTab = this._browserTab;
+                    this._session.AdjustZoomAsync(1);
+                    return true;
+                case BrowserShortcut.ZoomOut:
+                    this.SelectedTab = this._browserTab;
+                    this._session.AdjustZoomAsync(-1);
+                    return true;
+                case BrowserShortcut.ZoomReset:
+                    this.SelectedTab = this._browserTab;
+                    this._session.AdjustZoomAsync(0);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private void UpdatePassiveTextInputListener() {
+            // Address/find/settings text boxes and page keyboard capture own the text listener
+            // while they are focused; only install the blocking listener for chrome focus.
+            bool shouldBlock = this.Visible && this._shortcutsActive && !GameService.Overlay.InterfaceHidden;
+            if (shouldBlock) {
+                Control focused = GameService.Input.Keyboard.FocusedControl;
+                if (focused is TextInputBase || focused is BrowserView) {
+                    shouldBlock = false;
+                }
+            }
+
+            if (shouldBlock) {
+                GameService.Input.Keyboard.SetTextInputListner(BlockTextInput);
+                this._passiveInputListenerActive = true;
+            } else {
+                this.ClearPassiveTextInputListener();
+            }
+        }
+
+        private void ClearPassiveTextInputListener() {
+            if (!this._passiveInputListenerActive) return;
+
+            GameService.Input.Keyboard.UnsetTextInputListner(BlockTextInput);
+            this._passiveInputListenerActive = false;
+        }
+
         private void OpenFavoriteInNewTab(string url) {
             // Start/navigate before switching tabs so a fresh session opens the favorite
             // directly instead of briefly loading the start page first.
             this._session.OpenUrlInNewTabAsync(url);
             this.SelectedTab = this._browserTab;
+        }
+
+        /// <summary>
+        /// Toggles window visibility for the module keybind and corner icon. Hiding this way
+        /// preserves the browser session and open tabs, like minimizing rather than closing.
+        /// </summary>
+        public void ToggleVisibility() {
+            if (this.Visible) {
+                this._preserveBrowserOnHide = true;
+                this.Hide();
+            } else {
+                this.Show();
+            }
         }
 
         /// <summary>
@@ -167,6 +335,10 @@ namespace Browser {
         protected override void OnTabChanged(ValueChangedEventArgs<Tab> e) {
             base.OnTabChanged(e);
 
+            if (!ReferenceEquals(e.NewValue, this._browserTab)) {
+                this._pendingShortcut = BrowserShortcut.None;
+            }
+
             this.UpdateSubtitle();
 
             if (this.Visible && ReferenceEquals(e.NewValue, this._browserTab)) {
@@ -184,12 +356,19 @@ namespace Browser {
         }
 
         protected override void OnShown(EventArgs e) {
+            this._preserveBrowserOnHide = false;
+
             // WindowBase2.Show has already restored any saved position/size at this point.
             Point screen = GameService.Graphics.SpriteScreen.Size;
             this.ApplyScreenBounds(screen, firstShow: this._lastScreenSize == Point.Zero);
             Logger.Debug("Magitech Browser window shown at {location} on screen {screen}.", this.Location, screen);
 
             base.OnShown(e);
+
+            // Showing via the toggle keybind or corner icon should grab window focus even
+            // before the user clicks inside it, so browser shortcuts work immediately.
+            this._shortcutsActive = true;
+            this.UpdatePassiveTextInputListener();
 
             if (ReferenceEquals(this.SelectedTab, this._browserTab)) {
                 this._session.StartAsync();
@@ -233,6 +412,13 @@ namespace Browser {
 
         protected override void OnHidden(EventArgs e) {
             // WindowBase2's constructor sets Visible = false, which calls OnHidden before our fields exist.
+            this._shortcutsActive = false;
+            this._pendingShortcut = BrowserShortcut.None;
+            this.ClearPassiveTextInputListener();
+
+            bool keepBrowserRunning = this._preserveBrowserOnHide || (this._settings != null && this._settings.GetKeepBrowserRunning());
+            this._preserveBrowserOnHide = false;
+
             if (this._browserPanel != null) {
                 this._browserPanel.ReleaseInputCapture();
             }
@@ -241,7 +427,7 @@ namespace Browser {
 
             if (this._session != null && this._settings != null) {
                 Logger.Debug("Magitech Browser window hidden.");
-                if (!this._settings.GetKeepBrowserRunning()) {
+                if (!keepBrowserRunning) {
                     this._session.StopAsync();
                 }
             }
@@ -267,6 +453,7 @@ namespace Browser {
             }
 
             this.UpdateSubtitle();
+            this.UpdatePassiveTextInputListener();
             base.UpdateContainer(gameTime);
         }
 
@@ -321,6 +508,13 @@ namespace Browser {
         }
 
         protected override void DisposeControl() {
+            GameService.Input.Mouse.LeftMouseButtonPressed  -= this.OnGlobalMouseButtonPressed;
+            GameService.Input.Mouse.RightMouseButtonPressed -= this.OnGlobalMouseButtonPressed;
+            GameService.Input.Keyboard.KeyPressed           -= this.OnGlobalKeyPressed;
+            this._shortcutsActive = false;
+            this._pendingShortcut = BrowserShortcut.None;
+            this.ClearPassiveTextInputListener();
+
             if (this._browserPanel != null) {
                 this._browserPanel.CloseWindowRequested -= this.OnBrowserPanelCloseWindowRequested;
             }

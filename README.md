@@ -109,10 +109,10 @@ all settings on that tab to their defaults; saved favorites are kept.
 | Start page | `https://duckduckgo.com/` | Page opened when a new tab starts |
 | Search URL | `https://html.duckduckgo.com/html/?q={0}` | Used when the address bar text is not a URL; `{0}` is the URL-encoded query |
 | Browser executable path | *(auto)* | Optional full path to `msedge.exe`/`chrome.exe` (or a Linux browser binary under Wine) |
-| Toggle window keybind | `Ctrl+Shift+O` | Global hotkey that shows/hides the browser |
+| Toggle window keybind | `Ctrl+Shift+O` | Global hotkey that shows/hides the browser; hiding keeps the session and tabs alive |
 | JPEG frame quality | `80` | Screencast quality (30-95); higher is sharper but uses more CPU |
 | Max frame rate | `30` | Maximum decoded screencast frames per second |
-| Keep browser running when window is closed | `false` | Keep the headless browser alive while the window is hidden |
+| Keep browser running when window is closed | `false` | Keep the headless browser alive after the window is closed with X, Escape, or Ctrl+Shift+W |
 
 ## Controls
 
@@ -133,7 +133,10 @@ all settings on that tab to their defaults; saved favorites are kept.
   reloads, **Alt+Left / Alt+Right** go back/forward, **Ctrl+T** opens a new tab,
   **Ctrl+Shift+T** reopens the most recently closed tab, **Ctrl+W** closes the
   active tab, **Ctrl+Shift+W** closes the window, and
-  **Ctrl+Tab / Ctrl+Shift+Tab** switch tabs.
+  **Ctrl+Tab / Ctrl+Shift+Tab** switch tabs. These shortcuts work whenever any
+  part of the Magitech Browser window was the last thing focused, not only when
+  the page viewport has keyboard focus. Showing the window with its toggle
+  keybind or the corner icon grabs that focus automatically.
 - **Ctrl+F** opens the in-page find bar. Type to highlight matches, use
   **Enter / Shift+Enter** or **Prev / Next** to move through results, and
   **Escape** or **X** to close it.

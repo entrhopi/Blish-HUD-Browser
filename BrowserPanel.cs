@@ -190,49 +190,91 @@ namespace Browser {
                 this._session.NewTabAsync();
             };
 
-            this._browserView.FocusAddressBarRequested += (sender, args) => this.FocusAddressBar();
-            this._browserView.FindRequested            += (sender, args) => this.ShowFindBar();
-            this._browserView.BackRequested            += (sender, args) => {
-                this.DismissFindBarForNavigation();
-                this._session.GoBackAsync();
-            };
-            this._browserView.ForwardRequested         += (sender, args) => {
-                this.DismissFindBarForNavigation();
-                this._session.GoForwardAsync();
-            };
-            this._browserView.ReloadRequested          += (sender, args) => {
-                this.DismissFindBarForNavigation();
-                this._session.ReloadOrStopAsync();
-            };
-            this._browserView.NewTabRequested          += (sender, args) => {
-                this.DismissFindBarForNavigation();
-                this._session.NewTabAsync();
-            };
-            this._browserView.ReopenClosedTabRequested += (sender, args) => {
-                this.DismissFindBarForNavigation();
-                this._session.ReopenClosedTabAsync();
-            };
-            this._browserView.CloseTabRequested        += (sender, args) => {
-                this.DismissFindBarForNavigation();
-                BrowserTab active = this._session.ActiveTab;
-                if (active != null) {
-                    this._session.CloseTabAsync(active);
-                }
-            };
-            this._browserView.CloseWindowRequested     += (sender, args) => this.CloseWindowRequested?.Invoke(this, EventArgs.Empty);
-            this._browserView.SwitchTabRequested       += (sender, args) => {
-                this.DismissFindBarForNavigation();
-                this._session.SelectRelativeTabAsync(args.Value);
-            };
-
             this._findBar.QueryChanged      += (sender, args) => this.OnFindQueryChanged();
             this._findBar.NextRequested     += (sender, args) => this.MoveFindSelection(forward: true);
             this._findBar.PreviousRequested += (sender, args) => this.MoveFindSelection(forward: false);
             this._findBar.CloseRequested    += (sender, args) => this.CloseFindBar(clearHighlights: true, focusPage: true);
 
-            this._browserView.ZoomRequested += (sender, args) => this.RequestZoom(args.Value);
-
             GameService.Input.Keyboard.KeyPressed += this.OnGlobalKeyPressed;
+        }
+
+        internal bool HandleBrowserShortcut(BrowserShortcut shortcut) {
+            switch (shortcut) {
+                case BrowserShortcut.FocusAddressBar:
+                    this.FocusAddressBar();
+                    return true;
+                case BrowserShortcut.Find:
+                    if (this._findBarVisible && this._findBar.IsInputFocused) {
+                        this._findBar.FocusInput(selectAll: true);
+                    } else {
+                        this.ShowFindBar();
+                    }
+                    return true;
+                case BrowserShortcut.ZoomIn:
+                    this.RequestZoom(1);
+                    return true;
+                case BrowserShortcut.ZoomOut:
+                    this.RequestZoom(-1);
+                    return true;
+                case BrowserShortcut.ZoomReset:
+                    this.RequestZoom(0);
+                    return true;
+                case BrowserShortcut.Back:
+                    this.DismissFindBarForNavigation();
+                    this.FocusPageForNavigation();
+                    this._session.GoBackAsync();
+                    return true;
+                case BrowserShortcut.Forward:
+                    this.DismissFindBarForNavigation();
+                    this.FocusPageForNavigation();
+                    this._session.GoForwardAsync();
+                    return true;
+                case BrowserShortcut.Reload:
+                    this.DismissFindBarForNavigation();
+                    this._session.ReloadOrStopAsync();
+                    return true;
+                case BrowserShortcut.NewTab:
+                    this.DismissFindBarForNavigation();
+                    this.FocusPageForNavigation();
+                    this._session.NewTabAsync();
+                    return true;
+                case BrowserShortcut.ReopenClosedTab:
+                    this.DismissFindBarForNavigation();
+                    this.FocusPageForNavigation();
+                    this._session.ReopenClosedTabAsync();
+                    return true;
+                case BrowserShortcut.CloseTab: {
+                    this.DismissFindBarForNavigation();
+                    this.FocusPageForNavigation();
+                    BrowserTab active = this._session.ActiveTab;
+                    if (active != null) {
+                        this._session.CloseTabAsync(active);
+                    }
+                    return true;
+                }
+                case BrowserShortcut.CloseWindow:
+                    this.CloseWindowRequested?.Invoke(this, EventArgs.Empty);
+                    return true;
+                case BrowserShortcut.NextTab:
+                    this.DismissFindBarForNavigation();
+                    this.FocusPageForNavigation();
+                    this._session.SelectRelativeTabAsync(1);
+                    return true;
+                case BrowserShortcut.PreviousTab:
+                    this.DismissFindBarForNavigation();
+                    this.FocusPageForNavigation();
+                    this._session.SelectRelativeTabAsync(-1);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private void FocusPageForNavigation() {
+            if (this._addressBar != null && this._addressBar.Focused) {
+                this._addressBar.Focused = false;
+            }
+            this._browserView.CaptureKeyboard();
         }
 
         private void FocusAddressBar() {
@@ -480,6 +522,9 @@ namespace Browser {
         }
 
         private void ShowFindBar() {
+            if (this._addressBar != null && this._addressBar.Focused) {
+                this._addressBar.Focused = false;
+            }
             this._browserView.ReleaseKeyboardCapture();
 
             this._findTab       = this._session.ActiveTab;
@@ -607,15 +652,6 @@ namespace Browser {
 
             if (e.Key == Keys.Escape) {
                 this.CloseFindBar(clearHighlights: true, focusPage: true);
-                return;
-            }
-
-            if (e.Key == Keys.F && this._findBar.IsInputFocused) {
-                KeyboardState state = GameService.Input.Keyboard.State;
-                bool ctrl = state.IsKeyDown(Keys.LeftControl) || state.IsKeyDown(Keys.RightControl);
-                if (ctrl) {
-                    this._findBar.FocusInput(selectAll: true);
-                }
             }
         }
 

@@ -93,7 +93,7 @@ namespace Browser {
                 KeepRunningKey,
                 DefaultKeepBrowserRunning,
                 () => "Keep browser running when window is closed",
-                () => "When enabled, the headless browser stays alive while the window is hidden so reopening is instant. Uses more memory.");
+                () => "When enabled, the headless browser stays alive after closing the window so reopening is instant. Hiding with the toggle keybind or corner icon always keeps it alive. Uses more memory.");
 
             result.Favorites = settings.DefineSetting(
                 FavoritesKey,

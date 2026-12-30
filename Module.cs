@@ -155,7 +155,7 @@ namespace Browser {
             }
 
             Logger.Debug("Toggle Magitech Browser window requested (currently visible: {visible}).", this._window?.Visible);
-            this._window?.ToggleWindow();
+            this._window?.ToggleVisibility();
         }
 
         public void OpenSettingsTab() {
