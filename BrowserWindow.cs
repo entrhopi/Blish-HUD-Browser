@@ -45,6 +45,8 @@ namespace Browser {
         private bool _shortcutsActive;
         private bool _passiveInputListenerActive;
         private bool _preserveBrowserOnHide;
+        private bool _explicitClose;
+        private bool _hideWasUnmarked;
         private Point _initialLocation;
         private Point _lastScreenSize = Point.Zero;
 
@@ -159,9 +161,35 @@ namespace Browser {
         }
 
         private void OnBrowserPanelCloseWindowRequested(object sender, EventArgs e) {
-            if (this.CanClose) {
-                this.Hide();
+            this.CloseWindow();
+        }
+
+        public override void Hide() {
+            if (this.Visible) {
+                this._hideWasUnmarked = !this._preserveBrowserOnHide && !this._explicitClose;
+                this._explicitClose = false;
             }
+
+            base.Hide();
+        }
+
+        protected override void OnLeftMouseButtonPressed(MouseEventArgs e) {
+            if (this.MouseOverExitButton && this.CanClose) {
+                this._explicitClose = true;
+            }
+
+            base.OnLeftMouseButtonPressed(e);
+
+            // If the base control did not actually hide the window, don't leave a stale flag.
+            this._explicitClose = false;
+        }
+
+        private void CloseWindow() {
+            if (!this.CanClose) return;
+
+            this._preserveBrowserOnHide = false;
+            this._explicitClose = true;
+            this.Hide();
         }
 
         private void OnGlobalMouseButtonPressed(object sender, MouseEventArgs e) {
@@ -189,7 +217,19 @@ namespace Browser {
         }
 
         private void OnGlobalKeyPressed(object sender, KeyboardEventArgs e) {
-            if (e == null || !this.Visible || !this._shortcutsActive || GameService.Overlay.InterfaceHidden) return;
+            if (e == null || !this.Visible || GameService.Overlay.InterfaceHidden) return;
+
+            if (e.Key == Keys.Escape) {
+                // Blish HUD hides the active window from its Escape handler before raising
+                // this event. Treat that hide like the toggle hide instead of a close.
+                if (this._hideWasUnmarked) {
+                    this._preserveBrowserOnHide = true;
+                    this._hideWasUnmarked = false;
+                }
+                return;
+            }
+
+            if (!this._shortcutsActive) return;
 
             KeyboardState state = GameService.Input.Keyboard.State;
             bool ctrl  = state.IsKeyDown(Keys.LeftControl) || state.IsKeyDown(Keys.RightControl);
@@ -211,9 +251,7 @@ namespace Browser {
         private bool HandleWindowShortcut(BrowserShortcut shortcut) {
             switch (shortcut) {
                 case BrowserShortcut.CloseWindow:
-                    if (this.CanClose) {
-                        this.Hide();
-                    }
+                    this.CloseWindow();
                     return true;
                 case BrowserShortcut.FocusAddressBar:
                 case BrowserShortcut.Find:
@@ -357,6 +395,8 @@ namespace Browser {
 
         protected override void OnShown(EventArgs e) {
             this._preserveBrowserOnHide = false;
+            this._explicitClose = false;
+            this._hideWasUnmarked = false;
 
             // WindowBase2.Show has already restored any saved position/size at this point.
             Point screen = GameService.Graphics.SpriteScreen.Size;
@@ -416,8 +456,10 @@ namespace Browser {
             this._pendingShortcut = BrowserShortcut.None;
             this.ClearPassiveTextInputListener();
 
-            bool keepBrowserRunning = this._preserveBrowserOnHide || (this._settings != null && this._settings.GetKeepBrowserRunning());
+            bool preserveBrowser = this._preserveBrowserOnHide;
             this._preserveBrowserOnHide = false;
+            this._explicitClose = false;
+            this._hideWasUnmarked = false;
 
             if (this._browserPanel != null) {
                 this._browserPanel.ReleaseInputCapture();
@@ -425,9 +467,9 @@ namespace Browser {
 
             base.OnHidden(e);
 
-            if (this._session != null && this._settings != null) {
+            if (this._session != null) {
                 Logger.Debug("Magitech Browser window hidden.");
-                if (!keepBrowserRunning) {
+                if (!preserveBrowser) {
                     this._session.StopAsync();
                 }
             }
@@ -440,7 +482,7 @@ namespace Browser {
         public void HandleGameClosed() {
             if (this.Visible) {
                 this.Visible = false;
-            } else if (this._settings != null && !this._settings.GetKeepBrowserRunning()) {
+            } else {
                 this._session?.StopAsync();
             }
         }
@@ -513,6 +555,9 @@ namespace Browser {
             GameService.Input.Keyboard.KeyPressed           -= this.OnGlobalKeyPressed;
             this._shortcutsActive = false;
             this._pendingShortcut = BrowserShortcut.None;
+            this._preserveBrowserOnHide = false;
+            this._explicitClose = false;
+            this._hideWasUnmarked = false;
             this.ClearPassiveTextInputListener();
 
             if (this._browserPanel != null) {

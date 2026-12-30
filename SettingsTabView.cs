@@ -54,7 +54,6 @@ namespace Browser {
             private const int KeybindHeight    = 20;
             private const int ValueLabelWidth  = 56;
             private const int KeybindHintWidth = 150;
-            private const int CheckboxHintX    = 84;
             private const int ResetButtonWidth = 160;
             private const int ResetButtonHeight = 26;
             private const int ResetTopSpacing  = 10;
@@ -79,7 +78,6 @@ namespace Browser {
             private readonly Label _keybindLabel;
             private readonly Label _qualityLabel;
             private readonly Label _frameRateLabel;
-            private readonly Label _keepRunningLabel;
 
             private readonly TextBox _startPageBox;
             private readonly TextBox _searchUrlBox;
@@ -87,13 +85,11 @@ namespace Browser {
             private readonly KeybindingAssigner _keybindAssigner;
             private readonly TrackBar _qualityTrackBar;
             private readonly TrackBar _frameRateTrackBar;
-            private readonly Checkbox _keepRunningCheckbox;
             private readonly StandardButton _resetButton;
 
             private readonly Label _searchUrlHint;
             private readonly Label _executableHint;
             private readonly Label _keybindHint;
-            private readonly Label _keepRunningHint;
             private readonly Label _qualityValueLabel;
             private readonly Label _frameRateValueLabel;
 
@@ -191,20 +187,6 @@ namespace Browser {
                 };
                 this._frameRateValueLabel = this.CreateValueLabel();
 
-                this._keepRunningLabel = this.CreateLabel("Keep browser running", settings.KeepBrowserRunning.Description);
-                this._keepRunningCheckbox = new Checkbox {
-                    Parent           = this,
-                    Text             = "Enabled",
-                    Checked          = settings.KeepBrowserRunning.Value,
-                    BasicTooltipText = settings.KeepBrowserRunning.Description
-                };
-                this._keepRunningCheckbox.CheckedChanged += (sender, args) => {
-                    if (settings.KeepBrowserRunning.Value != args.Checked) {
-                        settings.KeepBrowserRunning.Value = args.Checked;
-                    }
-                };
-                this._keepRunningHint = this.CreateHint("Stay loaded while the window is hidden.");
-
                 this._resetButton = new StandardButton {
                     Parent           = this,
                     Text             = "Reset to Defaults",
@@ -226,7 +208,6 @@ namespace Browser {
                 this._keybindAssigner.Invalidate();
                 this._qualityTrackBar.Value    = this._settings.FrameQuality.Value;
                 this._frameRateTrackBar.Value  = this._settings.MaxFrameRate.Value;
-                this._keepRunningCheckbox.Checked = this._settings.KeepBrowserRunning.Value;
 
                 this.UpdateValueLabels();
             }
@@ -343,12 +324,6 @@ namespace Browser {
 
                 this.PlaceTrackBarRow(this._frameRateLabel, this._frameRateTrackBar, this._frameRateValueLabel,
                                       labelX, controlX, y, trackBarWidth);
-                y += RowHeight + RowSpacing;
-
-                this.PlaceLabel(this._keepRunningLabel, labelX, y, LabelColumnWidth, RowHeight);
-                this._keepRunningCheckbox.Location = new Point(controlX, y + (RowHeight - 16) / 2);
-                this._keepRunningHint.Location     = new Point(controlX + CheckboxHintX, y);
-                this._keepRunningHint.Size         = new Point(Math.Max(1, innerWidth - PadX - (controlX + CheckboxHintX)), RowHeight);
                 y += RowHeight + RowSpacing;
 
                 this._resetButton.Location = new Point(controlX, y + ResetTopSpacing);

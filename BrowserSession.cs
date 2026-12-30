@@ -143,8 +143,7 @@ namespace Browser {
         }
 
         /// <summary>
-        /// Stops the browser. If the window is being hidden and "Keep browser running" is disabled,
-        /// the current URL is remembered and reopened the next time the browser starts.
+        /// Stops the browser. The current URL is remembered and reopened the next time the browser starts.
         /// </summary>
         public Task StopAsync() {
             lock (this._lifecycleLock) {

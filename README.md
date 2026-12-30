@@ -112,7 +112,6 @@ all settings on that tab to their defaults; saved favorites are kept.
 | Toggle window keybind | `Ctrl+Shift+O` | Global hotkey that shows/hides the browser; hiding keeps the session and tabs alive |
 | JPEG frame quality | `80` | Screencast quality (30-95); higher is sharper but uses more CPU |
 | Max frame rate | `30` | Maximum decoded screencast frames per second |
-| Keep browser running when window is closed | `false` | Keep the headless browser alive after the window is closed with X, Escape, or Ctrl+Shift+W |
 
 ## Controls
 
@@ -121,12 +120,15 @@ all settings on that tab to their defaults; saved favorites are kept.
   game while focused.
 - **Sidebar tabs** switch between the browser, Favorites and the module Settings.
   The browser session keeps running while you visit another sidebar tab.
+- **Hiding** the window with the toggle keybind, corner icon, or Escape keeps
+  the browser session and open tabs alive. **Closing** it with X or Ctrl+Shift+W
+  stops the browser; the last page is reopened next time.
 - **Favorites** lists saved pages. Clicking a favorite opens it in a new browser
   tab; use the **X** button on a card to delete it.
 - **Favorite** on the browser toolbar saves the active page to Favorites. When
   the active page is already saved, the button reads **In Favorites**. Adding a
   page shows a brief **Added to Favorites** confirmation in the browser view.
-- **Escape** releases keyboard focus (and closes the window if the page is not
+- **Escape** releases keyboard focus (and hides the window if the page is not
   focused).
 - **Ctrl+L** focuses and selects the address bar (clicking the unfocused address
   bar also selects all of its text), **Enter** navigates, **F5 / Ctrl+R**

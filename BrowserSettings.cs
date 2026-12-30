@@ -19,14 +19,12 @@ namespace Browser {
         public const string ToggleKeybindKey = "ToggleWindowKeybind";
         public const string FrameQualityKey = "FrameQuality";
         public const string MaxFrameRateKey = "MaxFrameRate";
-        public const string KeepRunningKey = "KeepBrowserRunning";
         public const string FavoritesKey = "Favorites";
 
         public const string DefaultStartPage = "https://duckduckgo.com/";
         public const string DefaultSearchUrl = "https://html.duckduckgo.com/html/?q={0}";
         public const int DefaultFrameQuality = 80;
         public const int DefaultMaxFrameRate = 30;
-        public const bool DefaultKeepBrowserRunning = false;
 
         public static KeyBinding CreateDefaultToggleWindowKeybind() {
             return new KeyBinding(ModifierKeys.Shift | ModifierKeys.Ctrl, Keys.O);
@@ -44,7 +42,6 @@ namespace Browser {
         public SettingEntry<KeyBinding> ToggleWindowKeybind { get; set; }
         public SettingEntry<int> FrameQuality { get; set; }
         public SettingEntry<int> MaxFrameRate { get; set; }
-        public SettingEntry<bool> KeepBrowserRunning { get; set; }
         public SettingEntry<string> Favorites { get; set; }
 
         public static BrowserSettings Define(SettingCollection settings) {
@@ -89,12 +86,6 @@ namespace Browser {
             result.FrameQuality.SetRange(30, 95);
             result.MaxFrameRate.SetRange(5, 60);
 
-            result.KeepBrowserRunning = settings.DefineSetting(
-                KeepRunningKey,
-                DefaultKeepBrowserRunning,
-                () => "Keep browser running when window is closed",
-                () => "When enabled, the headless browser stays alive after closing the window so reopening is instant. Hiding with the toggle keybind or corner icon always keeps it alive. Uses more memory.");
-
             result.Favorites = settings.DefineSetting(
                 FavoritesKey,
                 JsonConvert.SerializeObject(DefaultFavorites),
@@ -111,7 +102,6 @@ namespace Browser {
             this.ToggleWindowKeybind.Value  = CreateDefaultToggleWindowKeybind();
             this.FrameQuality.Value         = DefaultFrameQuality;
             this.MaxFrameRate.Value         = DefaultMaxFrameRate;
-            this.KeepBrowserRunning.Value   = DefaultKeepBrowserRunning;
         }
 
         public List<FavoriteItem> GetFavorites() {
@@ -199,10 +189,6 @@ namespace Browser {
             if (value < 5) return 5;
             if (value > 60) return 60;
             return value;
-        }
-
-        public bool GetKeepBrowserRunning() {
-            return this.KeepBrowserRunning?.Value ?? false;
         }
 
     }
