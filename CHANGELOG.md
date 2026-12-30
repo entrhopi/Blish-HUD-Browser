@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed YouTube playback stopping after roughly 45 seconds with a player error. Chromium was launching in automation mode (`--enable-automation` and port-0 remote debugging), which sets `navigator.webdriver`; it now uses an explicit localhost debugging port and consistent user-agent client hints.
+
 ## [1.3.0] - 2026-12-29
 
 ### Added

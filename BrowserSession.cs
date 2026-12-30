@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Management;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Blish_HUD;
@@ -360,6 +362,12 @@ namespace Browser {
                 "--password-store=basic"
             };
 
+            // Chromium enables automation mode (navigator.webdriver = true) when launched
+            // with --remote-debugging-port=0 or with Puppeteer's --enable-automation flag.
+            // YouTube restricts playback in automation mode after roughly 45 seconds, so
+            // use an explicit localhost debugging port and exclude --enable-automation.
+            args.Add("--remote-debugging-port=" + GetAvailableTcpPort());
+
             if (WineDetector.IsWine) {
                 // Chromium's sandbox and GPU process are unreliable inside Wine/Proton prefixes.
                 args.Add("--no-sandbox");
@@ -375,9 +383,19 @@ namespace Browser {
                 Args               = args.ToArray(),
                 // Puppeteer adds --mute-audio for headless launches; exclude it so page audio
                 // is routed to the default output device like a normal browser.
-                IgnoredDefaultArgs = new[] { "--mute-audio" },
+                IgnoredDefaultArgs = new[] { "--mute-audio", "--enable-automation" },
                 Timeout            = 30000
             };
+        }
+
+        private static int GetAvailableTcpPort() {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            try {
+                listener.Start();
+                return ((IPEndPoint)listener.LocalEndpoint).Port;
+            } finally {
+                listener.Stop();
+            }
         }
 
         private static ViewPortOptions CreateViewportOptions(int width, int height) {
@@ -588,11 +606,96 @@ namespace Browser {
                 string userAgent = await page.EvaluateExpressionAsync<string>("navigator.userAgent").ConfigureAwait(false);
                 if (!string.IsNullOrEmpty(userAgent) && userAgent.IndexOf("Headless", StringComparison.OrdinalIgnoreCase) >= 0) {
                     string sanitized = userAgent.Replace("HeadlessChrome", "Chrome").Replace("HeadlessEdg", "Edg");
-                    await page.SetUserAgentAsync(sanitized).ConfigureAwait(false);
+                    try {
+                        await this.ApplyUserAgentOverrideAsync(page, sanitized).ConfigureAwait(false);
+                    } catch (Exception ex) {
+                        Logger.Debug(ex, "Applying user agent metadata failed; using basic override.");
+                        await page.SetUserAgentAsync(sanitized).ConfigureAwait(false);
+                    }
                 }
             } catch (Exception ex) {
                 Logger.Debug(ex, "Adjusting the page user agent failed.");
             }
+        }
+
+        private async Task ApplyUserAgentOverrideAsync(IPage page, string sanitizedUserAgent) {
+            string product = string.Empty;
+            try {
+                product = await this._browser.GetVersionAsync().ConfigureAwait(false) ?? string.Empty;
+            } catch {
+                // Fall back to parsing the user agent below.
+            }
+
+            string productName = string.Empty;
+            string fullVersion = string.Empty;
+            int slash = product.IndexOf('/');
+            if (slash > 0) {
+                productName = product.Substring(0, slash);
+                fullVersion = product.Substring(slash + 1).Trim();
+            }
+
+            if (string.IsNullOrWhiteSpace(fullVersion)) {
+                int chromeSlash = sanitizedUserAgent.IndexOf("Chrome/", StringComparison.OrdinalIgnoreCase);
+                if (chromeSlash >= 0) {
+                    int start = chromeSlash + "Chrome/".Length;
+                    int end = sanitizedUserAgent.IndexOf(' ', start);
+                    fullVersion = end > start
+                        ? sanitizedUserAgent.Substring(start, end - start)
+                        : sanitizedUserAgent.Substring(start);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(fullVersion)) {
+                fullVersion = "0.0.0.0";
+            }
+
+            int dot = fullVersion.IndexOf('.');
+            string majorVersion = dot > 0 ? fullVersion.Substring(0, dot) : fullVersion;
+            bool isEdge = productName.Equals("Edg", StringComparison.OrdinalIgnoreCase)
+                          || sanitizedUserAgent.IndexOf("Edg/", StringComparison.OrdinalIgnoreCase) >= 0;
+            string primaryBrand = isEdge ? "Microsoft Edge" : "Google Chrome";
+
+            string platform = "Windows";
+            string platformVersion = "10.0.0";
+            if (sanitizedUserAgent.IndexOf("Windows", StringComparison.OrdinalIgnoreCase) < 0) {
+                if (sanitizedUserAgent.IndexOf("Linux", StringComparison.OrdinalIgnoreCase) >= 0) {
+                    platform = "Linux";
+                    platformVersion = string.Empty;
+                } else if (sanitizedUserAgent.IndexOf("Macintosh", StringComparison.OrdinalIgnoreCase) >= 0) {
+                    platform = "macOS";
+                    platformVersion = "14.0.0";
+                }
+            }
+
+            string architecture = platform == "macOS" ? "arm" : "x86";
+            string bitness = Environment.Is64BitOperatingSystem ? "64" : "32";
+
+            var brands = new[] {
+                new { brand = "Chromium", version = majorVersion },
+                new { brand = primaryBrand, version = majorVersion },
+                new { brand = "Not)A;Brand", version = "24" }
+            };
+            var fullVersionList = new[] {
+                new { brand = "Chromium", version = fullVersion },
+                new { brand = primaryBrand, version = fullVersion },
+                new { brand = "Not)A;Brand", version = "24.0.0.0" }
+            };
+
+            await page.Client.SendAsync("Network.setUserAgentOverride", new {
+                userAgent = sanitizedUserAgent,
+                userAgentMetadata = new {
+                    brands          = brands,
+                    fullVersionList = fullVersionList,
+                    fullVersion     = fullVersion,
+                    platform        = platform,
+                    platformVersion = platformVersion,
+                    architecture    = architecture,
+                    model           = string.Empty,
+                    mobile          = false,
+                    bitness         = bitness,
+                    wow64           = false
+                }
+            }).ConfigureAwait(false);
         }
 
         private async Task SelectTabCoreAsync(BrowserTab tab) {
