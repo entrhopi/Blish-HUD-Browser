@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-31
+
+### Added
+
+- `Ctrl++` / `Ctrl+-` / `Ctrl+0` page zoom controls with per-tab zoom state, reapplication after navigation, and a temporary zoom indicator.
+- `Ctrl+Shift+W` closes the window and `Ctrl+Shift+T` reopens the most recently closed tab, restoring its URL, title, and zoom (up to 25 closed tabs); reopening after the last tab was closed replaces the automatic start page.
+- Browser shortcuts now work whenever any part of the Magitech Browser window was last focused (page, address bar, find bar, tab strip, toolbar, title bar, or sidebar). Showing the window via its toggle keybind or corner icon grabs that focus automatically.
+
+### Changed
+
+- Hiding the window via the toggle keybind, corner icon, or Escape preserves the browser session and open tabs. Closing it via X or `Ctrl+Shift+W` stops the browser and reopens the last page next time.
+- Removed the **Keep browser running when window is closed** setting; hide versus close behavior is now fixed.
+
 ### Fixed
 
 - Fixed YouTube playback stopping after roughly 45 seconds with a player error. Chromium was launching in automation mode (`--enable-automation` and port-0 remote debugging), which sets `navigator.webdriver`; it now uses an explicit localhost debugging port and consistent user-agent client hints.

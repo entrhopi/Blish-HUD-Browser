@@ -1,6 +1,6 @@
 {
   "name": "Magitech Browser",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "namespace": "entrhopi.browser",
   "package": "Browser.dll",
   "manifest_version": 1,
