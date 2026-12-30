@@ -752,6 +752,7 @@ namespace Browser {
             if (tab == null || tab.IsClosed) return;
 
             tab.IsLoading = false;
+            tab.ZoomNeedsApply = true;
             tab.Touch();
             this.RequestStateRefresh();
         }
@@ -762,6 +763,7 @@ namespace Browser {
             try {
                 IFrame frame = args?.Frame;
                 if (frame != null && ReferenceEquals(frame, tab.Page.MainFrame)) {
+                    tab.ZoomNeedsApply = true;
                     string url = frame.Url;
                     if (!string.IsNullOrWhiteSpace(url) && url != tab.Url) {
                         tab.Url = url;
@@ -1034,6 +1036,17 @@ namespace Browser {
                     // Evaluation can fail during navigation; history title is still usable.
                 }
 
+                if (tab.ZoomNeedsApply) {
+                    tab.ZoomNeedsApply = false;
+                    if (Math.Abs(tab.ZoomFactor - 1.0) > 0.001) {
+                        try {
+                            await ApplyTabZoomAsync(tab, tab.ZoomFactor).ConfigureAwait(false);
+                        } catch (Exception ex) {
+                            Logger.Debug(ex, "Reapplying page zoom failed.");
+                        }
+                    }
+                }
+
                 bool changed = false;
 
                 if (!string.IsNullOrEmpty(url) && url != tab.Url) {
@@ -1113,6 +1126,92 @@ namespace Browser {
             } catch (Exception ex) {
                 Logger.Debug(ex, "Resizing the active tab failed.");
             }
+        }
+
+        #endregion
+
+        #region Zoom
+
+        private static readonly double[] ZoomLevels = {
+            0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0
+        };
+
+        private const string ZoomScript = @"(() => {
+  const zoom = __ZOOM__;
+  const root = document.documentElement;
+  if (!root) return 1;
+  root.style.zoom = zoom === 1 ? '' : String(zoom);
+  return zoom;
+})()";
+
+        public double ActiveZoomFactor {
+            get {
+                BrowserTab tab = this._activeTab;
+                return tab == null ? 1.0 : tab.ZoomFactor;
+            }
+        }
+
+        public Task AdjustZoomAsync(int direction) {
+            if (direction == 0) return this.ResetZoomAsync();
+
+            return this.Enqueue(async () => {
+                BrowserTab tab = this._activeTab;
+                if (tab == null || tab.IsClosed) return;
+
+                int currentIndex = GetNearestZoomIndex(tab.ZoomFactor);
+                int nextIndex = Math.Max(0, Math.Min(ZoomLevels.Length - 1, currentIndex + Math.Sign(direction)));
+                double nextZoom = ZoomLevels[nextIndex];
+                tab.ZoomFactor = nextZoom;
+
+                try {
+                    await ApplyTabZoomAsync(tab, nextZoom).ConfigureAwait(false);
+                } catch (Exception ex) {
+                    Logger.Debug(ex, "Applying page zoom failed.");
+                }
+            });
+        }
+
+        public Task ResetZoomAsync() {
+            return this.Enqueue(async () => {
+                BrowserTab tab = this._activeTab;
+                if (tab == null || tab.IsClosed) return;
+
+                tab.ZoomFactor = 1.0;
+
+                try {
+                    await ApplyTabZoomAsync(tab, 1.0).ConfigureAwait(false);
+                } catch (Exception ex) {
+                    Logger.Debug(ex, "Resetting page zoom failed.");
+                }
+            });
+        }
+
+        private static int GetNearestZoomIndex(double zoom) {
+            int bestIndex = Array.IndexOf(ZoomLevels, 1.0);
+            double bestDistance = double.MaxValue;
+
+            for (int i = 0; i < ZoomLevels.Length; i++) {
+                double distance = Math.Abs(ZoomLevels[i] - zoom);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    bestIndex = i;
+                }
+            }
+
+            return bestIndex;
+        }
+
+        private static async Task ApplyTabZoomAsync(BrowserTab tab, double zoom) {
+            if (tab == null || tab.IsClosed) return;
+
+            string expression = ZoomScript.Replace(
+                "__ZOOM__",
+                zoom.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+
+            await tab.Cdp.SendAsync("Runtime.evaluate", new {
+                expression    = expression,
+                returnByValue = true
+            }).ConfigureAwait(false);
         }
 
         #endregion

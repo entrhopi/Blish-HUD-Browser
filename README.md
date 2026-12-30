@@ -67,7 +67,7 @@ Blish HUD from `C:\Projects\Blish.HUD\Blish HUD.exe`:
 - **Run with Powershell HUD** – overlays a PowerShell console instead of the game:
 
   ```text
-  --debug --module "<project>\bin\x64\Debug\Browser.bhm" -p powershell -w ConsoleWindowClass
+  --debug --module "$(ProjectDir)$(OutputPath)$(TargetName).bhm" -p powershell -w ConsoleWindowClass
   ```
 
 Select the profile from Visual Studio's debug target dropdown and press **F5**. The
@@ -135,6 +135,8 @@ all settings on that tab to their defaults; saved favorites are kept.
 - **Ctrl+F** opens the in-page find bar. Type to highlight matches, use
   **Enter / Shift+Enter** or **Prev / Next** to move through results, and
   **Escape** or **X** to close it.
+- **Ctrl++ / Ctrl+-** zoom the page in and out; **Ctrl+0** resets zoom to 100%.
+  A brief zoom indicator appears at the top-left of the page viewport.
 - **Back / Fwd / Reload** buttons work as expected; while a page is loading the
   Reload button turns into Stop.
 

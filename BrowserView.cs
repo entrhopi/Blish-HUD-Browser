@@ -62,6 +62,7 @@ namespace Browser {
 
         public event EventHandler FocusAddressBarRequested;
         public event EventHandler FindRequested;
+        public event EventHandler<ValueEventArgs<int>> ZoomRequested;
         public event EventHandler BackRequested;
         public event EventHandler ForwardRequested;
         public event EventHandler ReloadRequested;
@@ -213,6 +214,18 @@ namespace Browser {
                         return;
                     case Keys.F:
                         this.FindRequested?.Invoke(this, EventArgs.Empty);
+                        return;
+                    case Keys.OemPlus:
+                    case Keys.Add:
+                        this.ZoomRequested?.Invoke(this, new ValueEventArgs<int>(1));
+                        return;
+                    case Keys.OemMinus:
+                    case Keys.Subtract:
+                        this.ZoomRequested?.Invoke(this, new ValueEventArgs<int>(-1));
+                        return;
+                    case Keys.D0:
+                    case Keys.NumPad0:
+                        this.ZoomRequested?.Invoke(this, new ValueEventArgs<int>(0));
                         return;
                 }
             }

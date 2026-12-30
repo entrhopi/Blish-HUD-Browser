@@ -19,6 +19,7 @@ namespace Browser {
         private const int StateRefreshIntervalMs = 350;
         private const int FavoriteFeedbackDurationMs = 2500;
         private const int FindDebounceMs = 180;
+        private const int ZoomIndicatorDurationMs = 1400;
 
         private readonly BrowserSettings _settings;
         private readonly BrowserSession _session;
@@ -50,6 +51,9 @@ namespace Browser {
         private int _findResultCount;
         private int _findResultIndex;
         private long _findShownResultId;
+
+        private bool _showZoomIndicator;
+        private int _zoomIndicatorStartTick;
 
         public BrowserPanel(BrowserSession session, BrowserSettings settings) {
             this._session  = session ?? throw new ArgumentNullException(nameof(session));
@@ -219,6 +223,8 @@ namespace Browser {
             this._findBar.PreviousRequested += (sender, args) => this.MoveFindSelection(forward: false);
             this._findBar.CloseRequested    += (sender, args) => this.CloseFindBar(clearHighlights: true, focusPage: true);
 
+            this._browserView.ZoomRequested += (sender, args) => this.RequestZoom(args.Value);
+
             GameService.Input.Keyboard.KeyPressed += this.OnGlobalKeyPressed;
         }
 
@@ -285,10 +291,19 @@ namespace Browser {
                 }
             }
 
+            if (this._showZoomIndicator
+                && unchecked(Environment.TickCount - this._zoomIndicatorStartTick) >= ZoomIndicatorDurationMs) {
+                this._showZoomIndicator = false;
+            }
+
             base.UpdateContainer(gameTime);
         }
 
         public override void PaintAfterChildren(SpriteBatch spriteBatch, Rectangle bounds) {
+            if (this._showZoomIndicator) {
+                this.PaintZoomIndicator(spriteBatch);
+            }
+
             if (!this._showFavoriteFeedback) return;
 
             const string message = "Added to Favorites";
@@ -317,6 +332,47 @@ namespace Browser {
                                          message,
                                          Content.DefaultFont14,
                                          new Rectangle(box.Left + 12, box.Top, box.Width - 18, box.Height),
+                                         textColor,
+                                         false,
+                                         false,
+                                         1,
+                                         HorizontalAlignment.Left,
+                                         VerticalAlignment.Middle);
+        }
+
+        private void RequestZoom(int direction) {
+            this._session.AdjustZoomAsync(direction);
+            this._showZoomIndicator = true;
+            this._zoomIndicatorStartTick = Environment.TickCount;
+        }
+
+        private void PaintZoomIndicator(SpriteBatch spriteBatch) {
+            int percent = (int)Math.Round(this._session.ActiveZoomFactor * 100.0);
+            string text = "Zoom " + percent.ToString() + "%";
+            int textWidth = (int)Math.Ceiling(Content.DefaultFont14.MeasureString(text).Width);
+            int boxWidth  = textWidth + 24;
+            const int boxHeight = 26;
+
+            var box = new Rectangle(this._browserView.Left + 12, this._browserView.Top + 10, boxWidth, boxHeight);
+            int elapsed = unchecked(Environment.TickCount - this._zoomIndicatorStartTick);
+            float alpha = elapsed > ZoomIndicatorDurationMs - 300
+                ? Math.Max(0f, (ZoomIndicatorDurationMs - elapsed) / 300f)
+                : 1f;
+
+            Color background = Color.FromNonPremultiplied(20, 16, 12, 238) * alpha;
+            Color border     = Color.FromNonPremultiplied(126, 101, 62, 230) * alpha;
+            Color accent     = Color.FromNonPremultiplied(235, 176, 92, 255) * alpha;
+            Color textColor  = Color.FromNonPremultiplied(244, 232, 208, 255) * alpha;
+
+            spriteBatch.DrawOnCtrl(this, ContentService.Textures.Pixel, box, background);
+            spriteBatch.DrawOnCtrl(this, ContentService.Textures.Pixel, new Rectangle(box.Left, box.Top, 3, box.Height), accent);
+            spriteBatch.DrawOnCtrl(this, ContentService.Textures.Pixel, new Rectangle(box.Left, box.Bottom - 1, box.Width, 1), border);
+            spriteBatch.DrawOnCtrl(this, ContentService.Textures.Pixel, new Rectangle(box.Right - 1, box.Top, 1, box.Height), border);
+
+            spriteBatch.DrawStringOnCtrl(this,
+                                         text,
+                                         Content.DefaultFont14,
+                                         new Rectangle(box.Left + 10, box.Top, box.Width - 14, box.Height),
                                          textColor,
                                          false,
                                          false,

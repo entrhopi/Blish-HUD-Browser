@@ -30,6 +30,15 @@ namespace Browser {
 
         public volatile bool IsClosed;
 
+        public volatile bool ZoomNeedsApply;
+
+        private double _zoomFactor = 1.0;
+
+        public double ZoomFactor {
+            get => Volatile.Read(ref this._zoomFactor);
+            set => Volatile.Write(ref this._zoomFactor, value);
+        }
+
         /// <summary>
         /// Incremented whenever any UI-visible property changes. The window polls this
         /// to avoid redrawing or rebuilding controls every frame.
